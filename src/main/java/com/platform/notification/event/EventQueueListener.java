@@ -1,0 +1,36 @@
+package com.platform.notification.event;
+
+import com.platform.notification.logging.LogEvent;
+import io.awspring.cloud.sqs.annotation.SqsListener;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
+import org.springframework.stereotype.Component;
+
+@Slf4j
+@Component
+@ConditionalOnBooleanProperty("notification.consumer.enabled")
+@RequiredArgsConstructor
+public class EventQueueListener {
+
+    private final EventRouter router;
+
+    @SqsListener("${notification.aws.queue-name}")
+    public void onMessage(String body) {
+        try {
+            router.route(body);
+        } catch (UnprocessableEventException e) {
+            log.atError()
+                    .addKeyValue("event", LogEvent.QUEUE_MESSAGE_UNPROCESSABLE)
+                    .addKeyValue("reason", e.getMessage())
+                    .log("Message cannot be processed and is left for the dead-letter queue");
+            throw e;
+        } catch (RuntimeException e) {
+            log.atError()
+                    .addKeyValue("event", LogEvent.QUEUE_MESSAGE_FAILED)
+                    .setCause(e)
+                    .log("Message failed and is left for redelivery");
+            throw e;
+        }
+    }
+}

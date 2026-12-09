@@ -1,9 +1,6 @@
 spring:
   application:
     name: notification
-  mvc:
-    problemdetails:
-      enabled: true
   cloud:
     aws:
       endpoint: ${NOTIFICATION_AWS_ENDPOINT:http://127.0.0.1:5000}
