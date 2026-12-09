@@ -2,6 +2,7 @@ package com.platform.notification.event;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.platform.notification.service.notification.Notification;
@@ -19,10 +20,12 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 class OrderRejectedHandlerTest {
 
     private static final UUID CLIENT_ID = UUID.randomUUID();
@@ -53,17 +56,36 @@ class OrderRejectedHandlerTest {
     }
 
     @Test
-    void handle_shouldReferenceSourceOrderId_whenOrderIdAbsent() {
-        var notification = handleAndCapture(new OrderRejectedPayload(null, SOURCE_ORDER_ID, CLIENT_ID, "Late"));
+    void handle_shouldDispatchWithoutReason_whenReasonAbsent() {
+        var orderId = UUID.randomUUID();
 
-        assertThat(compose(notification).subject()).isEqualTo("Order " + SOURCE_ORDER_ID + " rejected");
+        var notification = handleAndCapture(new OrderRejectedPayload(orderId, SOURCE_ORDER_ID, CLIENT_ID, null));
+
+        assertThat(compose(notification).body()).isEqualTo("Your order " + orderId + " has been rejected.");
     }
 
     @Test
-    void handle_shouldDispatchWithoutReason_whenReasonAbsent() {
-        var notification = handleAndCapture(new OrderRejectedPayload(null, SOURCE_ORDER_ID, CLIENT_ID, null));
+    void handle_shouldNotDispatch_whenOrderIdAbsent() {
+        when(payloadReader.read(payloadNode, OrderRejectedPayload.class))
+                .thenReturn(new OrderRejectedPayload(null, SOURCE_ORDER_ID, CLIENT_ID, "Unknown client"));
 
-        assertThat(compose(notification).body()).isEqualTo("Your order " + SOURCE_ORDER_ID + " has been rejected.");
+        handler.handle(new EventEnvelope<>(UUID.randomUUID(), "OrderRejected", 1, Instant.now(), payloadNode));
+
+        verifyNoInteractions(dispatcher);
+    }
+
+    @Test
+    void handle_shouldLogSkipWithoutPersonalData_whenOrderIdAbsent(CapturedOutput output) {
+        when(payloadReader.read(payloadNode, OrderRejectedPayload.class))
+                .thenReturn(new OrderRejectedPayload(null, SOURCE_ORDER_ID, CLIENT_ID, "Unknown client"));
+
+        handler.handle(new EventEnvelope<>(UUID.randomUUID(), "OrderRejected", 1, Instant.now(), payloadNode));
+
+        assertThat(output.getAll())
+                .contains("ORDER_REJECTION_SKIPPED")
+                .contains(SOURCE_ORDER_ID)
+                .contains(CLIENT_ID.toString())
+                .doesNotContain("Unknown client");
     }
 
     @Test
