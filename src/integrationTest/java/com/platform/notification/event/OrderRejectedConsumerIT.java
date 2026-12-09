@@ -42,6 +42,21 @@ class OrderRejectedConsumerIT extends IntegrationTest {
     }
 
     @Test
+    void consume_shouldEmailSourceOrderId_whenOrderIdAbsentAndClientKnown() {
+        var clientId = UUID.randomUUID().toString();
+        var address = EventMessages.uniqueAddress(clientId);
+        putEmailRecipient(clientId, address);
+
+        bus.publish("OrderRejected", orderRejected("null", clientId, "\"Unknown product\""));
+
+        var email = awaitEmailTo(address);
+        assertThat(email.subject()).isEqualTo("Order " + SOURCE_ORDER_ID + " rejected");
+        assertThat(email.body())
+                .isEqualTo("Your order " + SOURCE_ORDER_ID + " has been rejected.\nReason: Unknown product");
+        assertThat(emails.sentTo(address)).hasSize(1);
+    }
+
+    @Test
     void consume_shouldAcknowledgeWithoutEmail_whenOrderWasNeverStoredForUnknownClient() {
         var clientId = UUID.randomUUID().toString();
         var address = EventMessages.uniqueAddress(clientId);

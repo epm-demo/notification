@@ -29,11 +29,12 @@ public class OrderRejectedHandler implements EventHandler {
     @Override
     public void handle(EventEnvelope<JsonNode> envelope) {
         var order = payloadReader.read(envelope.payload(), OrderRejectedPayload.class);
-        if (order.orderId().isEmpty()) {
+        var notification = toNotification(order);
+        if (order.orderId().isPresent()) {
+            dispatcher.dispatch(notification);
+        } else if (!dispatcher.dispatchIfRecipientsKnown(notification)) {
             logSkipped(order);
-            return;
         }
-        dispatcher.dispatch(toNotification(order));
     }
 
     private static void logSkipped(OrderRejectedPayload order) {
@@ -41,11 +42,11 @@ public class OrderRejectedHandler implements EventHandler {
                 .addKeyValue("event", LogEvent.ORDER_REJECTION_SKIPPED)
                 .addKeyValue("sourceOrderId", order.sourceOrderId())
                 .addKeyValue("clientId", order.clientId())
-                .log("Rejected order was never stored, no notification sent");
+                .log("Rejected order was never stored and the client is unknown, no notification sent");
     }
 
     private static OrderRejectedNotification toNotification(OrderRejectedPayload order) {
-        var orderReference = order.orderId().map(UUID::toString).orElseThrow();
+        var orderReference = order.orderId().map(UUID::toString).orElse(order.sourceOrderId());
         return order.reason()
                 .map(reason -> new OrderRejectedNotification(order.clientId(), orderReference, reason))
                 .orElseGet(() -> new OrderRejectedNotification(order.clientId(), orderReference));

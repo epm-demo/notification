@@ -28,6 +28,15 @@ public class NotificationDispatcher {
         recipients.forEach(recipient -> send(notification, recipient, message));
     }
 
+    public boolean dispatchIfRecipientsKnown(Notification notification) {
+        try {
+            dispatch(notification);
+            return true;
+        } catch (RecipientNotFoundException e) {
+            return false;
+        }
+    }
+
     private List<Recipient> resolveRecipients(Notification notification) {
         return properties.channelsFor(notification.kind())
                 .stream()

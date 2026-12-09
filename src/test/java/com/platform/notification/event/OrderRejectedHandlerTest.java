@@ -1,14 +1,19 @@
 package com.platform.notification.event;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.platform.notification.domain.recipient.Channel;
 import com.platform.notification.service.notification.Notification;
 import com.platform.notification.service.notification.NotificationDispatcher;
 import com.platform.notification.service.notification.NotificationKind;
 import com.platform.notification.service.notification.NotificationMessage;
+import com.platform.notification.service.notification.RecipientNotFoundException;
 import com.platform.notification.service.payload.EventEnvelope;
 import com.platform.notification.service.payload.OrderRejectedPayload;
 import com.platform.notification.support.NotificationFixtures;
@@ -65,27 +70,51 @@ class OrderRejectedHandlerTest {
     }
 
     @Test
-    void handle_shouldNotDispatch_whenOrderIdAbsent() {
+    void handle_shouldFailStrictly_whenOrderIdPresentAndRecipientUnknown() {
+        var orderId = UUID.randomUUID();
+        var failure = new RecipientNotFoundException(CLIENT_ID, Channel.EMAIL);
         when(payloadReader.read(payloadNode, OrderRejectedPayload.class))
-                .thenReturn(new OrderRejectedPayload(null, SOURCE_ORDER_ID, CLIENT_ID, "Unknown client"));
+                .thenReturn(new OrderRejectedPayload(orderId, SOURCE_ORDER_ID, CLIENT_ID, null));
+        doThrow(failure).when(dispatcher).dispatch(any());
 
-        handler.handle(new EventEnvelope<>(UUID.randomUUID(), "OrderRejected", 1, Instant.now(), payloadNode));
+        assertThatThrownBy(() -> handle()).isSameAs(failure);
 
-        verifyNoInteractions(dispatcher);
+        verify(dispatcher, never()).dispatchIfRecipientsKnown(any());
     }
 
     @Test
-    void handle_shouldLogSkipWithoutPersonalData_whenOrderIdAbsent(CapturedOutput output) {
-        when(payloadReader.read(payloadNode, OrderRejectedPayload.class))
-                .thenReturn(new OrderRejectedPayload(null, SOURCE_ORDER_ID, CLIENT_ID, "Unknown client"));
+    void handle_shouldReferenceSourceOrderId_whenOrderIdAbsentAndRecipientKnown() {
+        var notification = handleWithoutOrderId("Unknown product", true);
 
-        handler.handle(new EventEnvelope<>(UUID.randomUUID(), "OrderRejected", 1, Instant.now(), payloadNode));
+        assertThat(compose(notification).subject()).isEqualTo("Order " + SOURCE_ORDER_ID + " rejected");
+        assertThat(compose(notification).body()).contains("Reason: Unknown product");
+        verify(dispatcher, never()).dispatch(any());
+    }
+
+    @Test
+    void handle_shouldDispatchWithoutReason_whenOrderIdAndReasonAbsent() {
+        var notification = handleWithoutOrderId(null, true);
+
+        assertThat(compose(notification).body()).isEqualTo("Your order " + SOURCE_ORDER_ID + " has been rejected.");
+    }
+
+    @Test
+    void handle_shouldNotLogSkip_whenOrderIdAbsentAndRecipientKnown(CapturedOutput output) {
+        handleWithoutOrderId("Unknown product", true);
+
+        assertThat(output.getAll()).doesNotContain("ORDER_REJECTION_SKIPPED");
+    }
+
+    @Test
+    void handle_shouldLogSkipWithoutPersonalData_whenOrderIdAbsentAndRecipientUnknown(CapturedOutput output) {
+        handleWithoutOrderId("Unknown client", false);
 
         assertThat(output.getAll())
                 .contains("ORDER_REJECTION_SKIPPED")
                 .contains(SOURCE_ORDER_ID)
                 .contains(CLIENT_ID.toString())
                 .doesNotContain("Unknown client");
+        verify(dispatcher, never()).dispatch(any());
     }
 
     @Test
@@ -95,10 +124,24 @@ class OrderRejectedHandlerTest {
 
     private Notification handleAndCapture(OrderRejectedPayload order) {
         when(payloadReader.read(payloadNode, OrderRejectedPayload.class)).thenReturn(order);
-        handler.handle(new EventEnvelope<>(UUID.randomUUID(), "OrderRejected", 1, Instant.now(), payloadNode));
+        handle();
         var captor = ArgumentCaptor.forClass(Notification.class);
         verify(dispatcher).dispatch(captor.capture());
         return captor.getValue();
+    }
+
+    private Notification handleWithoutOrderId(String reason, boolean isRecipientKnown) {
+        when(payloadReader.read(payloadNode, OrderRejectedPayload.class))
+                .thenReturn(new OrderRejectedPayload(null, SOURCE_ORDER_ID, CLIENT_ID, reason));
+        when(dispatcher.dispatchIfRecipientsKnown(any())).thenReturn(isRecipientKnown);
+        handle();
+        var captor = ArgumentCaptor.forClass(Notification.class);
+        verify(dispatcher).dispatchIfRecipientsKnown(captor.capture());
+        return captor.getValue();
+    }
+
+    private void handle() {
+        handler.handle(new EventEnvelope<>(UUID.randomUUID(), "OrderRejected", 1, Instant.now(), payloadNode));
     }
 
     private static NotificationMessage compose(Notification notification) {

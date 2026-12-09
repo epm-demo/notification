@@ -109,6 +109,35 @@ class NotificationDispatcherTest {
                 .doesNotContain(ADDRESS);
     }
 
+    @Test
+    void dispatchIfRecipientsKnown_shouldSendAndReturnTrue_whenRecipientsExist() {
+        when(recipientRepository.find(CLIENT_ID, Channel.EMAIL)).thenReturn(Optional.of(RECIPIENT));
+
+        var dispatched = dispatcher.dispatchIfRecipientsKnown(notification);
+
+        assertThat(dispatched).isTrue();
+        verify(emailChannel).send(RECIPIENT, expectedMessage());
+    }
+
+    @Test
+    void dispatchIfRecipientsKnown_shouldSendNothingAndReturnFalse_whenRecipientMissing() {
+        when(recipientRepository.find(CLIENT_ID, Channel.EMAIL)).thenReturn(Optional.empty());
+
+        var dispatched = dispatcher.dispatchIfRecipientsKnown(notification);
+
+        assertThat(dispatched).isFalse();
+        verify(emailChannel, never()).send(any(), any());
+    }
+
+    @Test
+    void dispatchIfRecipientsKnown_shouldPropagateFailure_whenChannelFails() {
+        when(recipientRepository.find(CLIENT_ID, Channel.EMAIL)).thenReturn(Optional.of(RECIPIENT));
+        var failure = new IllegalStateException("channel unavailable");
+        doThrow(failure).when(emailChannel).send(any(), any());
+
+        assertThatThrownBy(() -> dispatcher.dispatchIfRecipientsKnown(notification)).isSameAs(failure);
+    }
+
     private NotificationMessage expectedMessage() {
         return new OrderRejectedNotification(CLIENT_ID, "SF-1", "Out of season").compose(texts);
     }
