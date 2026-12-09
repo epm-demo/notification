@@ -1,0 +1,56 @@
+spring:
+  application:
+    name: notification
+  mvc:
+    problemdetails:
+      enabled: true
+  cloud:
+    aws:
+      endpoint: ${NOTIFICATION_AWS_ENDPOINT:http://127.0.0.1:5000}
+      region:
+        static: ${NOTIFICATION_AWS_REGION:us-east-1}
+      credentials:
+        access-key: ${NOTIFICATION_AWS_ACCESS_KEY_ID:test}
+        secret-key: ${NOTIFICATION_AWS_SECRET_ACCESS_KEY:test}
+      sqs:
+        queue-not-found-strategy: fail
+        listener:
+          max-messages-per-poll: ${NOTIFICATION_CONSUMER_MAX_MESSAGES:10}
+          poll-timeout: ${NOTIFICATION_CONSUMER_WAIT_TIME:10s}
+      dynamodb:
+        endpoint: ${NOTIFICATION_AWS_ENDPOINT:http://127.0.0.1:5000}
+        region: ${NOTIFICATION_AWS_REGION:us-east-1}
+
+server:
+  port: ${NOTIFICATION_PORT:8081}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+logging:
+  structured:
+    format:
+      console: ecs
+
+notification:
+  aws:
+    queue-name: ${NOTIFICATION_QUEUE_NAME:notification}
+    table-name: ${NOTIFICATION_TABLE_NAME:notification}
+  consumer:
+    enabled: ${NOTIFICATION_CONSUMER_ENABLED:true}
+
+---
+spring:
+  config:
+    activate:
+      on-profile: local
+
+logging:
+  structured:
+    format:
+      console:
+  level:
+    com.platform.notification: DEBUG
