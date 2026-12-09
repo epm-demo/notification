@@ -14,3 +14,15 @@ Docker is required, the integration tests use Testcontainers with Moto.
 Start the platform docker compose stack (emulator on http://127.0.0.1:5000), then:
 
     ./gradlew bootRun --args='--spring.profiles.active=local'
+
+`NOTIFICATION_AWS_ENDPOINT` points the service at the emulator (default `http://127.0.0.1:5000`). To publish a test event to the `events` topic:
+
+    export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1
+    TOPIC=$(aws --endpoint-url http://127.0.0.1:5000 sns list-topics --query "Topics[?ends_with(TopicArn, ':events')].TopicArn" --output text)
+    aws --endpoint-url http://127.0.0.1:5000 sns publish --topic-arn "$TOPIC" \
+      --message-attributes '{"eventType":{"DataType":"String","StringValue":"OrderRejected"}}' \
+      --message '{"eventId":"0b9c5c1e-6f0a-4d7e-9a43-2f1d8f0f3a11","eventType":"OrderRejected","version":1,"occurredAt":"2026-12-07T09:15:30Z","payload":{"orderId":null,"sourceOrderId":"SF-1","clientId":"5d2b7e64-0c1f-4a8e-b3f9-7a6c2e9d1b40","reason":"Out of range"}}'
+
+Publish a `ClientChanged` for the same `clientId` first. An event that arrives before its `ClientChanged` is retried after the queue's visibility timeout (about 30 s).
+
+Sent emails are listed by `GET http://127.0.0.1:5000/moto-api/data.json`, under `ses.Message[]`.

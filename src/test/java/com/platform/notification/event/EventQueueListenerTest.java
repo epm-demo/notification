@@ -6,6 +6,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 
+import com.platform.notification.domain.recipient.Channel;
+import com.platform.notification.service.notification.RecipientNotFoundException;
 import com.platform.notification.service.recipient.RecipientService;
 import jakarta.validation.Validation;
 import java.util.List;
@@ -59,6 +61,21 @@ class EventQueueListenerTest {
         assertThatThrownBy(() -> listener.onMessage(BODY)).isSameAs(failure);
 
         assertThat(output.getAll()).contains("QUEUE_MESSAGE_FAILED").contains("database down");
+    }
+
+    @Test
+    void onMessage_shouldLogAndRethrow_whenRecipientIsMissing(CapturedOutput output) {
+        var clientId = UUID.randomUUID();
+        var failure = new RecipientNotFoundException(clientId, Channel.EMAIL);
+        doThrow(failure).when(router).route(BODY);
+        var listener = new EventQueueListener(router);
+
+        assertThatThrownBy(() -> listener.onMessage(BODY)).isSameAs(failure);
+
+        assertThat(output.getAll())
+                .contains("RECIPIENT_NOT_FOUND")
+                .contains(clientId.toString())
+                .doesNotContain("QUEUE_MESSAGE_FAILED");
     }
 
     @Test

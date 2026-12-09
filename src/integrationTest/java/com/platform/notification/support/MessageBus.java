@@ -10,6 +10,7 @@ import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.sns.SnsClient;
 import software.amazon.awssdk.services.sns.model.MessageAttributeValue;
 import software.amazon.awssdk.services.sqs.SqsClient;
+import software.amazon.awssdk.services.sqs.model.Message;
 import software.amazon.awssdk.services.sqs.model.QueueAttributeName;
 
 public final class MessageBus {
@@ -23,6 +24,7 @@ public final class MessageBus {
             "ReportReady");
     private static final String MAX_RECEIVE_COUNT = "10";
     private static final String VISIBILITY_TIMEOUT_SECONDS = "2";
+    private static final int MAX_PEEKED_MESSAGES = 10;
 
     private static final MessageBus INSTANCE = new MessageBus();
 
@@ -72,22 +74,15 @@ public final class MessageBus {
                 .messageAttributes(Map.of(EVENT_TYPE_ATTRIBUTE, attribute)));
     }
 
-    public int queueDepth() {
-        return depth(queueUrl);
-    }
-
-    public int deadLetterQueueDepth() {
-        return depth(deadLetterQueueUrl);
-    }
-
-    private int depth(String url) {
-        var attributes = sqsClient.getQueueAttributes(request -> request
-                .queueUrl(url)
-                .attributeNames(QueueAttributeName.APPROXIMATE_NUMBER_OF_MESSAGES,
-                        QueueAttributeName.APPROXIMATE_NUMBER_OF_MESSAGES_NOT_VISIBLE))
-                .attributes();
-        return Integer.parseInt(attributes.get(QueueAttributeName.APPROXIMATE_NUMBER_OF_MESSAGES))
-                + Integer.parseInt(attributes.get(QueueAttributeName.APPROXIMATE_NUMBER_OF_MESSAGES_NOT_VISIBLE));
+    public List<String> peekDeadLetterBodies() {
+        return sqsClient.receiveMessage(request -> request
+                .queueUrl(deadLetterQueueUrl)
+                .maxNumberOfMessages(MAX_PEEKED_MESSAGES)
+                .visibilityTimeout(0))
+                .messages()
+                .stream()
+                .map(Message::body)
+                .toList();
     }
 
     private String createMainQueue() {

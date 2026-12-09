@@ -15,5 +15,5 @@ To see a sent email locally: `curl http://127.0.0.1:5000/moto-api/data.json` and
 
 ## Notes
 
-- Sending is not deduplicated: if SQS redelivers an event, the client may rarely get a duplicate email.
+- Each notification event is handled as resolve the recipient, send, acknowledge; a failed send is not acknowledged and SQS redelivers; sending is not deduplicated, so a rare duplicate email is accepted.
 - Adding a channel means a new channel implementation plus routing configuration, no handler change. Adding a language means adding a message bundle.

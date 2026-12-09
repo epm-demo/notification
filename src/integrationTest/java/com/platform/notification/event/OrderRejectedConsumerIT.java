@@ -1,0 +1,46 @@
+package com.platform.notification.event;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.platform.notification.support.EventMessages;
+import com.platform.notification.support.IntegrationTest;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+class OrderRejectedConsumerIT extends IntegrationTest {
+
+    private static final String SOURCE_ORDER_ID = "SF-2026-000318";
+
+    @Test
+    void consume_shouldEmailReason_whenReasonPresent() {
+        var clientId = UUID.randomUUID().toString();
+        var orderId = UUID.randomUUID().toString();
+        var address = EventMessages.uniqueAddress(clientId);
+        putEmailRecipient(clientId, address);
+
+        bus.publish("OrderRejected", orderRejected("\"" + orderId + "\"", clientId, "\"Out of season\""));
+
+        var email = awaitEmailTo(address);
+        assertThat(email.subject()).isEqualTo("Order " + orderId + " rejected");
+        assertThat(email.body()).isEqualTo("Your order " + orderId + " has been rejected.\nReason: Out of season");
+    }
+
+    @Test
+    void consume_shouldEmailWithoutReason_whenReasonAbsent() {
+        var clientId = UUID.randomUUID().toString();
+        var address = EventMessages.uniqueAddress(clientId);
+        putEmailRecipient(clientId, address);
+
+        bus.publish("OrderRejected", orderRejected("null", clientId, "null"));
+
+        var email = awaitEmailTo(address);
+        assertThat(email.subject()).isEqualTo("Order " + SOURCE_ORDER_ID + " rejected");
+        assertThat(email.body()).isEqualTo("Your order " + SOURCE_ORDER_ID + " has been rejected.");
+    }
+
+    private static String orderRejected(String orderIdJson, String clientId, String reasonJson) {
+        return EventMessages.envelope("OrderRejected",
+                "{\"orderId\":%s,\"sourceOrderId\":\"%s\",\"clientId\":\"%s\",\"reason\":%s}"
+                        .formatted(orderIdJson, SOURCE_ORDER_ID, clientId, reasonJson));
+    }
+}

@@ -5,6 +5,7 @@ import static org.awaitility.Awaitility.await;
 
 import com.platform.notification.support.IntegrationTest;
 import java.time.Duration;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -13,16 +14,18 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 @ExtendWith(OutputCaptureExtension.class)
 class UnreadableMessageIT extends IntegrationTest {
 
-    private static final Duration LOG_TIMEOUT = Duration.ofSeconds(20);
-    private static final Duration HOLD_PERIOD = Duration.ofSeconds(4);
+    private static final Duration DEAD_LETTER_TIMEOUT = Duration.ofSeconds(90);
+    private static final Duration DEAD_LETTER_POLL_INTERVAL = Duration.ofSeconds(1);
 
     @Test
-    void consume_shouldLeaveMessageOnQueue_whenBodyIsNotAnEnvelope(CapturedOutput output) {
-        bus.publish("ClientChanged", "this is not an event envelope");
+    void consume_shouldMoveMessageToDeadLetterQueue_whenBodyIsNotAnEnvelope(CapturedOutput output) {
+        var poisonBody = "this is not an event envelope " + UUID.randomUUID();
 
-        await().atMost(LOG_TIMEOUT).until(() -> output.getAll().contains("QUEUE_MESSAGE_UNPROCESSABLE"));
-        await().during(HOLD_PERIOD)
-                .atMost(LOG_TIMEOUT)
-                .untilAsserted(() -> assertThat(bus.queueDepth() + bus.deadLetterQueueDepth()).isPositive());
+        bus.publish("ClientChanged", poisonBody);
+
+        await().atMost(DEAD_LETTER_TIMEOUT)
+                .pollInterval(DEAD_LETTER_POLL_INTERVAL)
+                .untilAsserted(() -> assertThat(bus.peekDeadLetterBodies()).contains(poisonBody));
+        assertThat(output.getAll()).contains("QUEUE_MESSAGE_UNPROCESSABLE");
     }
 }

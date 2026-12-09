@@ -1,6 +1,7 @@
 package com.platform.notification.event;
 
 import com.platform.notification.logging.LogEvent;
+import com.platform.notification.service.notification.RecipientNotFoundException;
 import io.awspring.cloud.sqs.annotation.SqsListener;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -24,6 +25,13 @@ public class EventQueueListener {
                     .addKeyValue("event", LogEvent.QUEUE_MESSAGE_UNPROCESSABLE)
                     .addKeyValue("reason", e.getMessage())
                     .log("Message cannot be processed and is left for the dead-letter queue");
+            throw e;
+        } catch (RecipientNotFoundException e) {
+            log.atWarn()
+                    .addKeyValue("event", LogEvent.RECIPIENT_NOT_FOUND)
+                    .addKeyValue("clientId", e.clientId())
+                    .addKeyValue("channel", e.channel())
+                    .log("Recipient is not known yet and the message is left for redelivery");
             throw e;
         } catch (RuntimeException e) {
             log.atError()
