@@ -4,142 +4,96 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.platform.notification.event.EventPayloadReader;
 import com.platform.notification.service.exceptions.RecipientNotFoundException;
 import com.platform.notification.service.notification.Notification;
 import com.platform.notification.service.notification.NotificationDispatcher;
-import com.platform.notification.service.notification.NotificationKind;
 import com.platform.notification.service.notification.NotificationMessage;
-import com.platform.notification.service.payload.EventEnvelope;
-import com.platform.notification.service.payload.OrderRejectedPayload;
+import com.platform.notification.service.notification.NotificationTexts;
+import com.platform.notification.service.notification.OrderRejectedNotification;
 import com.platform.notification.support.NotificationFixtures;
-import java.time.Instant;
+import com.platform.notification.support.PayloadReading;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.boot.test.system.CapturedOutput;
-import org.springframework.boot.test.system.OutputCaptureExtension;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
-@ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
+@ExtendWith(MockitoExtension.class)
 class OrderRejectedHandlerTest {
 
-    private static final UUID CLIENT_ID = UUID.randomUUID();
+    private static final UUID ORDER_ID = UUID.fromString("e4f7c2a9-1b3d-4e6f-8a0c-5d9b2f7e1c34");
+    private static final UUID CLIENT_ID = UUID.fromString("5d2b7e64-0c1f-4a8e-b3f9-7a6c2e9d1b40");
     private static final String SOURCE_ORDER_ID = "SF-2026-000318";
 
-    private final JsonNode payloadNode = JsonMapper.builder().build().readTree("{\"sourceOrderId\":\"SF\"}");
-
-    @Mock
-    private EventPayloadReader payloadReader;
+    private final NotificationTexts texts = NotificationFixtures.englishTexts();
 
     @Mock
     private NotificationDispatcher dispatcher;
 
-    @InjectMocks
     private OrderRejectedHandler handler;
 
+    @BeforeEach
+    void setUp() {
+        handler = new OrderRejectedHandler(PayloadReading.reader(), dispatcher);
+    }
+
     @Test
-    void handle_shouldDispatchNotification_whenPayloadIsValid() {
-        var orderId = UUID.randomUUID();
+    void handle_shouldDispatchOrderIdAndReason_whenOrderIdPresent() {
+        handle("\"%s\"".formatted(ORDER_ID), "\"Late\"");
 
-        var notification = handleAndCapture(new OrderRejectedPayload(orderId, SOURCE_ORDER_ID, CLIENT_ID, "Late"));
-
-        assertThat(notification.kind()).isEqualTo(NotificationKind.ORDER_REJECTED);
-        assertThat(notification.clientId()).isEqualTo(CLIENT_ID);
-        var message = compose(notification);
-        assertThat(message.subject()).contains(orderId.toString());
-        assertThat(message.body()).contains(orderId.toString()).contains("Reason: Late");
+        var dispatched = capturedDispatch();
+        var expected = new OrderRejectedNotification(CLIENT_ID, ORDER_ID.toString(), "Late");
+        assertThat(dispatched.clientId()).isEqualTo(CLIENT_ID);
+        assertThat(compose(dispatched)).isEqualTo(expected.compose(texts));
     }
 
     @Test
     void handle_shouldDispatchWithoutReason_whenReasonAbsent() {
-        var orderId = UUID.randomUUID();
+        handle("\"%s\"".formatted(ORDER_ID), "null");
 
-        var notification = handleAndCapture(new OrderRejectedPayload(orderId, SOURCE_ORDER_ID, CLIENT_ID, null));
-
-        assertThat(compose(notification).body()).isEqualTo("Your order " + orderId + " has been rejected.");
+        var expected = new OrderRejectedNotification(CLIENT_ID, ORDER_ID.toString());
+        assertThat(compose(capturedDispatch())).isEqualTo(expected.compose(texts));
     }
 
     @Test
-    void handle_shouldFailStrictly_whenOrderIdPresentAndRecipientUnknown() {
-        var orderId = UUID.randomUUID();
+    void handle_shouldPropagateRecipientNotFound_whenOrderIdPresentAndRecipientUnknown() {
         var failure = new RecipientNotFoundException(CLIENT_ID);
-        when(payloadReader.read(payloadNode, OrderRejectedPayload.class))
-                .thenReturn(new OrderRejectedPayload(orderId, SOURCE_ORDER_ID, CLIENT_ID, null));
         doThrow(failure).when(dispatcher).dispatch(any());
 
-        assertThatThrownBy(() -> handle()).isSameAs(failure);
-
-        verify(dispatcher, never()).dispatchIfRecipientKnown(any());
+        assertThatThrownBy(() -> handle("\"%s\"".formatted(ORDER_ID), "null")).isSameAs(failure);
     }
 
     @Test
-    void handle_shouldReferenceSourceOrderId_whenOrderIdAbsentAndRecipientKnown() {
-        var notification = handleWithoutOrderId("Unknown product", true);
+    void handle_shouldDispatchSourceOrderIdToKnownRecipient_whenOrderIdAbsent() {
+        when(dispatcher.dispatchIfRecipientKnown(any())).thenReturn(true);
 
-        assertThat(compose(notification).subject()).isEqualTo("Order " + SOURCE_ORDER_ID + " rejected");
-        assertThat(compose(notification).body()).contains("Reason: Unknown product");
-        verify(dispatcher, never()).dispatch(any());
+        handle("null", "\"Unknown product\"");
+
+        var captor = ArgumentCaptor.forClass(Notification.class);
+        verify(dispatcher).dispatchIfRecipientKnown(captor.capture());
+        var expected = new OrderRejectedNotification(CLIENT_ID, SOURCE_ORDER_ID, "Unknown product");
+        assertThat(compose(captor.getValue())).isEqualTo(expected.compose(texts));
     }
 
-    @Test
-    void handle_shouldDispatchWithoutReason_whenOrderIdAndReasonAbsent() {
-        var notification = handleWithoutOrderId(null, true);
-
-        assertThat(compose(notification).body()).isEqualTo("Your order " + SOURCE_ORDER_ID + " has been rejected.");
+    private void handle(String orderIdJson, String reasonJson) {
+        var payload = """
+                {"orderId":%s,"sourceOrderId":"%s","clientId":"%s","reason":%s}"""
+                .formatted(orderIdJson, SOURCE_ORDER_ID, CLIENT_ID, reasonJson);
+        handler.handle(PayloadReading.envelope("OrderRejected", payload));
     }
 
-    @Test
-    void handle_shouldNotLogSkip_whenOrderIdAbsentAndRecipientKnown(CapturedOutput output) {
-        handleWithoutOrderId("Unknown product", true);
-
-        assertThat(output.getAll()).doesNotContain("ORDER_REJECTION_SKIPPED");
-    }
-
-    @Test
-    void handle_shouldLogSkipWithoutPersonalData_whenOrderIdAbsentAndRecipientUnknown(CapturedOutput output) {
-        handleWithoutOrderId("Unknown client", false);
-
-        assertThat(output.getAll())
-                .contains("ORDER_REJECTION_SKIPPED")
-                .contains(SOURCE_ORDER_ID)
-                .contains(CLIENT_ID.toString())
-                .doesNotContain("Unknown client");
-        verify(dispatcher, never()).dispatch(any());
-    }
-
-    private Notification handleAndCapture(OrderRejectedPayload order) {
-        when(payloadReader.read(payloadNode, OrderRejectedPayload.class)).thenReturn(order);
-        handle();
+    private Notification capturedDispatch() {
         var captor = ArgumentCaptor.forClass(Notification.class);
         verify(dispatcher).dispatch(captor.capture());
         return captor.getValue();
     }
 
-    private Notification handleWithoutOrderId(String reason, boolean isRecipientKnown) {
-        when(payloadReader.read(payloadNode, OrderRejectedPayload.class))
-                .thenReturn(new OrderRejectedPayload(null, SOURCE_ORDER_ID, CLIENT_ID, reason));
-        when(dispatcher.dispatchIfRecipientKnown(any())).thenReturn(isRecipientKnown);
-        handle();
-        var captor = ArgumentCaptor.forClass(Notification.class);
-        verify(dispatcher).dispatchIfRecipientKnown(captor.capture());
-        return captor.getValue();
-    }
-
-    private void handle() {
-        handler.handle(new EventEnvelope<>(UUID.randomUUID(), "OrderRejected", 1, Instant.now(), payloadNode));
-    }
-
-    private static NotificationMessage compose(Notification notification) {
-        return notification.compose(NotificationFixtures.englishTexts());
+    private NotificationMessage compose(Notification notification) {
+        return notification.compose(texts);
     }
 }

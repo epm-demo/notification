@@ -18,7 +18,7 @@ class ReportReadyConsumerIT extends IntegrationTest {
         var downloadUrl = downloadUrl();
         putEmailRecipient(clientId, address);
 
-        bus.publish("ReportReady", reportReady(clientId, downloadUrl, ""));
+        bus.publish("ReportReady", reportReady(clientId, downloadUrl));
 
         var email = awaitEmailTo(address);
         assertThat(email.subject()).isEqualTo("Your sales report is ready");
@@ -26,25 +26,13 @@ class ReportReadyConsumerIT extends IntegrationTest {
                 + downloadUrl + "\nThe link is valid until " + EXPIRES_AT + ".");
     }
 
-    @Test
-    void consume_shouldEmailDownloadLink_whenPayloadHasExtraFields() {
-        var clientId = UUID.randomUUID().toString();
-        var address = EventMessages.uniqueAddress(clientId);
-        var downloadUrl = downloadUrl();
-        putEmailRecipient(clientId, address);
-
-        bus.publish("ReportReady", reportReady(clientId, downloadUrl, ",\"format\":\"pdf\",\"pages\":12"));
-
-        assertThat(awaitEmailTo(address).body()).contains(downloadUrl).contains(EXPIRES_AT);
-    }
-
     private static String downloadUrl() {
         return "https://reports.example.com/" + UUID.randomUUID() + ".pdf?signature=abc";
     }
 
-    private static String reportReady(String clientId, String downloadUrl, String extraFields) {
-        return EventMessages.envelope("ReportReady",
-                "{\"reportId\":\"%s\",\"clientId\":\"%s\",\"downloadUrl\":\"%s\",\"expiresAt\":\"%s\"%s}"
-                        .formatted(UUID.randomUUID(), clientId, downloadUrl, EXPIRES_AT, extraFields));
+    private static String reportReady(String clientId, String downloadUrl) {
+        return EventMessages.envelope("ReportReady", """
+                {"reportId":"%s","clientId":"%s","downloadUrl":"%s","expiresAt":"%s"}"""
+                .formatted(UUID.randomUUID(), clientId, downloadUrl, EXPIRES_AT));
     }
 }

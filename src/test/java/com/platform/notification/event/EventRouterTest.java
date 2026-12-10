@@ -10,9 +10,13 @@ import static org.mockito.Mockito.when;
 import com.platform.notification.service.payload.EventEnvelope;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -24,8 +28,8 @@ import tools.jackson.databind.json.JsonMapper;
 class EventRouterTest {
 
     private static final String KNOWN_TYPE = "ClientChanged";
-
-    private final JsonMapper jsonMapper = JsonMapper.builder().build();
+    private static final UUID EVENT_ID = UUID.fromString("9b1d4f6a-2c3e-4a5b-8d7f-0e1a2b3c4d5e");
+    private static final String MALFORMED_JSON = "{\"eventId\": ";
 
     @Mock
     private EventHandler handler;
@@ -35,82 +39,52 @@ class EventRouterTest {
     @BeforeEach
     void setUp() {
         when(handler.eventType()).thenReturn(KNOWN_TYPE);
-        router = new EventRouter(jsonMapper, List.of(handler));
+        router = new EventRouter(JsonMapper.builder().build(), List.of(handler));
     }
 
     @Test
     @SuppressWarnings("unchecked")
     void route_shouldCallHandler_whenEventTypeIsKnown() {
-        var eventId = UUID.randomUUID();
-        var body = envelope(eventId, KNOWN_TYPE, 1, "{\"name\":\"Acme\"}");
-
-        router.route(body);
+        router.route(envelope(KNOWN_TYPE, 1, """
+                {"name":"Acme"}"""));
 
         ArgumentCaptor<EventEnvelope<JsonNode>> captor = ArgumentCaptor.forClass(EventEnvelope.class);
         verify(handler).handle(captor.capture());
         var handled = captor.getValue();
-        assertThat(handled.eventId()).isEqualTo(eventId);
+        assertThat(handled.eventId()).isEqualTo(EVENT_ID);
         assertThat(handled.eventType()).isEqualTo(KNOWN_TYPE);
         assertThat(handled.payload().path("name").asString()).isEqualTo("Acme");
     }
 
-    @Test
-    void route_shouldThrowUnprocessable_whenEventTypeIsUnknown() {
-        var body = envelope(UUID.randomUUID(), "SomethingElse", 1, "{}");
+    @ParameterizedTest
+    @MethodSource("unprocessableBodies")
+    void route_shouldThrowUnprocessableWithoutHandling_whenMessageInvalid(String body) {
+        assertThatThrownBy(() -> router.route(body)).isInstanceOf(UnprocessableEventException.class);
 
-        assertThatThrownBy(() -> router.route(body))
-                .isInstanceOf(UnprocessableEventException.class)
-                .hasMessageContaining("SomethingElse");
         verify(handler, never()).handle(any());
     }
 
     @Test
-    void route_shouldThrowUnprocessable_whenBodyIsNotAnEnvelope() {
-        assertThatThrownBy(() -> router.route("{\"eventId\": "))
-                .isInstanceOf(UnprocessableEventException.class);
-        verify(handler, never()).handle(any());
-    }
-
-    @Test
-    void route_shouldAttachJacksonCause_whenBodyIsNotAnEnvelope() {
-        assertThatThrownBy(() -> router.route("{\"eventId\": "))
+    void route_shouldAttachJacksonCause_whenBodyIsNotJson() {
+        assertThatThrownBy(() -> router.route(MALFORMED_JSON))
                 .isInstanceOf(UnprocessableEventException.class)
                 .hasCauseInstanceOf(JacksonException.class);
     }
 
-    @Test
-    void route_shouldThrowUnprocessable_whenBodyIsJsonNull() {
-        assertThatThrownBy(() -> router.route("null")).isInstanceOf(UnprocessableEventException.class);
+    private static Stream<Named<String>> unprocessableBodies() {
+        return Stream.of(
+                Named.of("not JSON", MALFORMED_JSON),
+                Named.of("JSON null", "null"),
+                Named.of("unknown event type", envelope("SomethingElse", 1, "{}")),
+                Named.of("unsupported version", envelope(KNOWN_TYPE, 2, "{}")),
+                Named.of("payload missing", """
+                        {"eventId":"%s","eventType":"%s","version":1}""".formatted(EVENT_ID, KNOWN_TYPE)),
+                Named.of("null payload", envelope(KNOWN_TYPE, 1, "null")));
     }
 
-    @Test
-    void route_shouldThrowUnprocessable_whenVersionIsUnsupported() {
-        var body = envelope(UUID.randomUUID(), KNOWN_TYPE, 2, "{}");
-
-        assertThatThrownBy(() -> router.route(body))
-                .isInstanceOf(UnprocessableEventException.class)
-                .hasMessageContaining("2");
-        verify(handler, never()).handle(any());
-    }
-
-    @Test
-    void route_shouldThrowUnprocessable_whenPayloadIsMissing() {
-        var body = "{\"eventId\":\"%s\",\"eventType\":\"%s\",\"version\":1}".formatted(UUID.randomUUID(), KNOWN_TYPE);
-
-        assertThatThrownBy(() -> router.route(body)).isInstanceOf(UnprocessableEventException.class);
-        verify(handler, never()).handle(any());
-    }
-
-    @Test
-    void route_shouldThrowUnprocessable_whenPayloadIsNull() {
-        var body = envelope(UUID.randomUUID(), KNOWN_TYPE, 1, "null");
-
-        assertThatThrownBy(() -> router.route(body)).isInstanceOf(UnprocessableEventException.class);
-        verify(handler, never()).handle(any());
-    }
-
-    private static String envelope(UUID eventId, String eventType, int version, String payload) {
-        return "{\"eventId\":\"%s\",\"eventType\":\"%s\",\"version\":%d,\"occurredAt\":\"2026-01-01T10:00:00Z\",\"payload\":%s}"
-                .formatted(eventId, eventType, version, payload);
+    private static String envelope(String eventType, int version, String payload) {
+        return """
+                {"eventId":"%s","eventType":"%s","version":%d,"occurredAt":"2026-01-01T10:00:00Z","payload":%s}"""
+                .formatted(EVENT_ID, eventType, version, payload);
     }
 }

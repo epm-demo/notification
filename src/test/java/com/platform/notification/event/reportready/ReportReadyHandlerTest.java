@@ -2,55 +2,53 @@ package com.platform.notification.event.reportready;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
-import com.platform.notification.event.EventPayloadReader;
 import com.platform.notification.service.notification.Notification;
 import com.platform.notification.service.notification.NotificationDispatcher;
-import com.platform.notification.service.notification.NotificationKind;
-import com.platform.notification.service.payload.EventEnvelope;
-import com.platform.notification.service.payload.ReportReadyPayload;
+import com.platform.notification.service.notification.NotificationTexts;
+import com.platform.notification.service.notification.ReportReadyNotification;
 import com.platform.notification.support.NotificationFixtures;
+import com.platform.notification.support.PayloadReading;
 import java.time.Instant;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 @ExtendWith(MockitoExtension.class)
 class ReportReadyHandlerTest {
 
-    @Mock
-    private EventPayloadReader payloadReader;
+    private static final UUID REPORT_ID = UUID.fromString("2a6c8e0f-4b1d-4f3a-9c5e-7d9b1f3a5c7e");
+    private static final UUID CLIENT_ID = UUID.fromString("5d2b7e64-0c1f-4a8e-b3f9-7a6c2e9d1b40");
+    private static final String DOWNLOAD_URL = "https://reports.example.com/7a2e9c41.pdf?signature=abc";
+    private static final Instant EXPIRES_AT = Instant.parse("2026-12-08T09:15:30Z");
+    private static final String PAYLOAD = """
+            {"reportId":"%s","clientId":"%s","downloadUrl":"%s","expiresAt":"%s"}"""
+            .formatted(REPORT_ID, CLIENT_ID, DOWNLOAD_URL, EXPIRES_AT);
+
+    private final NotificationTexts texts = NotificationFixtures.englishTexts();
 
     @Mock
     private NotificationDispatcher dispatcher;
 
-    @InjectMocks
     private ReportReadyHandler handler;
 
-    @Test
-    void handle_shouldDispatchNotification_whenPayloadIsValid() {
-        var payloadNode = JsonMapper.builder().build().readTree("{\"reportId\":\"r\"}");
-        var clientId = UUID.randomUUID();
-        var downloadUrl = "https://reports.example.com/7a2e9c41.pdf?signature=abc";
-        var report = new ReportReadyPayload(clientId, downloadUrl, Instant.parse("2026-12-08T09:15:30Z"));
-        when(payloadReader.read(payloadNode, ReportReadyPayload.class)).thenReturn(report);
+    @BeforeEach
+    void setUp() {
+        handler = new ReportReadyHandler(PayloadReading.reader(), dispatcher);
+    }
 
-        handler.handle(new EventEnvelope<JsonNode>(UUID.randomUUID(), "ReportReady", 1, Instant.now(), payloadNode));
+    @Test
+    void handle_shouldDispatchDownloadLinkToClient_whenPayloadIsValid() {
+        handler.handle(PayloadReading.envelope("ReportReady", PAYLOAD));
 
         var captor = ArgumentCaptor.forClass(Notification.class);
         verify(dispatcher).dispatch(captor.capture());
-        var notification = captor.getValue();
-        assertThat(notification.kind()).isEqualTo(NotificationKind.REPORT_READY);
-        assertThat(notification.clientId()).isEqualTo(clientId);
-        assertThat(notification.compose(NotificationFixtures.englishTexts()).body())
-                .contains(downloadUrl)
-                .contains("2026-12-08T09:15:30Z");
+        var expected = new ReportReadyNotification(CLIENT_ID, DOWNLOAD_URL, EXPIRES_AT);
+        assertThat(captor.getValue().clientId()).isEqualTo(CLIENT_ID);
+        assertThat(captor.getValue().compose(texts)).isEqualTo(expected.compose(texts));
     }
 }

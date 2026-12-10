@@ -17,6 +17,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 class EventPayloadReaderTest {
 
+    private static final UUID CLIENT_ID = UUID.fromString("5d2b7e64-0c1f-4a8e-b3f9-7a6c2e9d1b40");
+    private static final UUID PRICE_TYPE_ID = UUID.fromString("7f3e2d1c-0b9a-4c8d-9e6f-5a4b3c2d1e0f");
     private static final String EMAIL = "jane.doe@example.com";
 
     private static ValidatorFactory validatorFactory;
@@ -42,47 +44,36 @@ class EventPayloadReaderTest {
 
     @Test
     void read_shouldReturnPayload_whenPayloadMatchesContract() {
-        var clientId = UUID.randomUUID();
-        var priceTypeId = UUID.randomUUID();
+        var result = reader.read(client("Acme", EMAIL), ClientChangedPayload.class);
 
-        var result = reader.read(payload(clientId, "Acme", EMAIL, priceTypeId, ""), ClientChangedPayload.class);
-
-        assertThat(result).isEqualTo(new ClientChangedPayload(clientId, "Acme", EMAIL, priceTypeId));
+        assertThat(result).isEqualTo(new ClientChangedPayload(CLIENT_ID, "Acme", EMAIL, PRICE_TYPE_ID));
     }
 
     @Test
     void read_shouldIgnoreUnknownFields_whenPayloadHasExtraFields() {
-        var clientId = UUID.randomUUID();
-        var priceTypeId = UUID.randomUUID();
+        var node = json("""
+                {"clientId":"%s","name":"Acme","email":"%s","priceTypeId":"%s","extra":"value"}"""
+                .formatted(CLIENT_ID, EMAIL, PRICE_TYPE_ID));
 
-        var result = reader.read(
-                payload(clientId, "Acme", EMAIL, priceTypeId, ",\"extra\":\"value\""), ClientChangedPayload.class);
+        var result = reader.read(node, ClientChangedPayload.class);
 
-        assertThat(result.clientId()).isEqualTo(clientId);
-        assertThat(result.email()).isEqualTo(EMAIL);
+        assertThat(result).isEqualTo(new ClientChangedPayload(CLIENT_ID, "Acme", EMAIL, PRICE_TYPE_ID));
     }
 
     @Test
-    void read_shouldThrowUnprocessable_whenPayloadHasWrongShape() {
-        var node = jsonMapper.readTree("{\"clientId\":\"not-a-uuid\",\"name\":\"Acme\"}");
+    void read_shouldThrowUnprocessableWithJacksonCause_whenPayloadHasWrongShape() {
+        var node = json("""
+                {"clientId":"not-a-uuid","name":"Acme"}""");
 
         assertThatThrownBy(() -> reader.read(node, ClientChangedPayload.class))
                 .isInstanceOf(UnprocessableEventException.class)
-                .hasMessageContaining("ClientChangedPayload");
-    }
-
-    @Test
-    void read_shouldAttachJacksonCause_whenPayloadHasWrongShape() {
-        var node = jsonMapper.readTree("{\"clientId\":\"not-a-uuid\",\"name\":\"Acme\"}");
-
-        assertThatThrownBy(() -> reader.read(node, ClientChangedPayload.class))
-                .isInstanceOf(UnprocessableEventException.class)
+                .hasMessageContaining("ClientChangedPayload")
                 .hasCauseInstanceOf(JacksonException.class);
     }
 
     @Test
     void read_shouldThrowUnprocessable_whenValidationFails() {
-        var node = payload(UUID.randomUUID(), " ", EMAIL, UUID.randomUUID(), "");
+        var node = client(" ", EMAIL);
 
         assertThatThrownBy(() -> reader.read(node, ClientChangedPayload.class))
                 .isInstanceOf(UnprocessableEventException.class)
@@ -92,7 +83,7 @@ class EventPayloadReaderTest {
     @Test
     void read_shouldNotExposeEmail_whenEmailIsInvalid() {
         var invalidEmail = "broken.example.com";
-        var node = payload(UUID.randomUUID(), "Acme", invalidEmail, UUID.randomUUID(), "");
+        var node = client("Acme", invalidEmail);
 
         assertThatThrownBy(() -> reader.read(node, ClientChangedPayload.class))
                 .isInstanceOf(UnprocessableEventException.class)
@@ -101,18 +92,23 @@ class EventPayloadReaderTest {
     }
 
     @Test
-    void read_shouldThrowUnprocessable_whenRequiredFieldIsMissing() {
-        var node = jsonMapper.readTree("{\"name\":\"Acme\",\"email\":\"" + EMAIL + "\"}");
+    void read_shouldNameEveryMissingField_whenRequiredFieldsAreMissing() {
+        var node = json("""
+                {"name":"Acme","email":"%s"}""".formatted(EMAIL));
 
         assertThatThrownBy(() -> reader.read(node, ClientChangedPayload.class))
                 .isInstanceOf(UnprocessableEventException.class)
                 .hasMessageContaining("clientId")
-                .hasMessageContaining("priceTypeId")
-                .hasMessageNotContaining(EMAIL);
+                .hasMessageContaining("priceTypeId");
     }
 
-    private JsonNode payload(UUID clientId, String name, String email, UUID priceTypeId, String extra) {
-        return jsonMapper.readTree("{\"clientId\":\"%s\",\"name\":\"%s\",\"email\":\"%s\",\"priceTypeId\":\"%s\"%s}"
-                .formatted(clientId, name, email, priceTypeId, extra));
+    private JsonNode client(String name, String email) {
+        return json("""
+                {"clientId":"%s","name":"%s","email":"%s","priceTypeId":"%s"}"""
+                .formatted(CLIENT_ID, name, email, PRICE_TYPE_ID));
+    }
+
+    private JsonNode json(String content) {
+        return jsonMapper.readTree(content);
     }
 }

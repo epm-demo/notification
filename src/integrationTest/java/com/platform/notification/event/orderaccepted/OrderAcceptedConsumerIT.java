@@ -6,17 +6,14 @@ import static org.awaitility.Awaitility.await;
 import com.platform.notification.support.AwsFixture;
 import com.platform.notification.support.EventMessages;
 import com.platform.notification.support.IntegrationTest;
+import com.platform.notification.support.MessageBus;
 import java.time.Duration;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.springframework.boot.test.system.CapturedOutput;
-import org.springframework.boot.test.system.OutputCaptureExtension;
 
-@ExtendWith(OutputCaptureExtension.class)
 class OrderAcceptedConsumerIT extends IntegrationTest {
 
-    private static final Duration NO_EMAIL_PERIOD = Duration.ofSeconds(2);
+    private static final Duration UNSETTLED_OBSERVATION = Duration.ofSeconds(3);
 
     @Test
     void consume_shouldEmailOrderSummary_whenOrderAccepted() {
@@ -36,34 +33,26 @@ class OrderAcceptedConsumerIT extends IntegrationTest {
     }
 
     @Test
-    void consume_shouldRedeliverUntilClientKnown_whenRecipientMissing(CapturedOutput output) {
+    void consume_shouldRedeliverUntilClientKnown_whenRecipientMissing() {
         var clientId = UUID.randomUUID().toString();
         var address = EventMessages.uniqueAddress(clientId);
         bus.publish("OrderAccepted", orderAccepted(UUID.randomUUID().toString(), clientId));
-        await().atMost(DELIVERY_TIMEOUT).until(() -> isRecipientNotFoundLogged(output, clientId));
-        await().during(NO_EMAIL_PERIOD)
-                .atMost(NO_EMAIL_PERIOD.multipliedBy(2))
-                .until(() -> emails.sentTo(address).isEmpty());
+        await().during(UNSETTLED_OBSERVATION)
+                .atMost(QUEUE_SETTLE_TIMEOUT)
+                .pollInterval(POLL_INTERVAL)
+                .until(() -> !bus.isDrained(MessageBus.NOTIFICATION_QUEUE) && emails.sentTo(address).isEmpty());
 
         bus.publish("ClientChanged", EventMessages.clientChanged(clientId, address));
 
         assertThat(awaitEmailTo(address).subject()).endsWith(" accepted");
     }
 
-    private static boolean isRecipientNotFoundLogged(CapturedOutput output, String clientId) {
-        return output.getAll()
-                .lines()
-                .anyMatch(line -> line.contains("RECIPIENT_NOT_FOUND") && line.contains(clientId));
-    }
-
     private static String orderAccepted(String orderId, String clientId) {
-        return EventMessages.envelope("OrderAccepted", ("{\"orderId\":\"%s\",\"sourceOrderId\":\"SF-2026-000318\","
-                + "\"clientId\":\"%s\",\"currency\":\"KZT\",\"lines\":[%s,%s]}")
-                .formatted(orderId, clientId, line("2", "10200.00"), line("1.5", "100.00")));
-    }
-
-    private static String line(String quantity, String unitPrice) {
-        return ("{\"productId\":\"%s\",\"unitName\":\"box\",\"coefficient\":\"12\",\"quantity\":\"%s\","
-                + "\"unitPrice\":\"%s\"}").formatted(UUID.randomUUID(), quantity, unitPrice);
+        return EventMessages.envelope("OrderAccepted", """
+                {"orderId":"%s","sourceOrderId":"SF-2026-000318","clientId":"%s","currency":"KZT","lines":[\
+                {"productId":"3c8a1f52-7d4e-4b19-a6c2-8e0f5d3b7a91","unitName":"box","coefficient":"12",\
+                "quantity":"2","unitPrice":"10200.00"},\
+                {"productId":"3c8a1f52-7d4e-4b19-a6c2-8e0f5d3b7a91","unitName":"box","coefficient":"12",\
+                "quantity":"1.5","unitPrice":"100.00"}]}""".formatted(orderId, clientId));
     }
 }
