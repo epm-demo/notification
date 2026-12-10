@@ -9,13 +9,15 @@ import org.junit.jupiter.api.Test;
 
 class ReportReadyNotificationTest {
 
+    private static final UUID CLIENT_ID = UUID.fromString("5d2b7e64-0c1f-4a8e-b3f9-7a6c2e9d1b40");
+
     private final NotificationTexts texts = NotificationFixtures.englishTexts();
 
     @Test
     void compose_shouldIncludeDownloadLinkAndExpiry_whenReportReady() {
         var downloadUrl = "https://reports.example.com/7a2e9c41.pdf?signature=abc";
         var notification = new ReportReadyNotification(
-                UUID.randomUUID(), downloadUrl, Instant.parse("2026-12-08T09:15:30Z"));
+                CLIENT_ID, downloadUrl, Instant.parse("2026-12-08T09:15:30Z"));
 
         var message = notification.compose(texts);
 

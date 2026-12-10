@@ -15,7 +15,7 @@ public final class EmailFixtures {
     public static final String SENDER = "no-reply@notification.example.com";
     public static final String ADDRESS = "jane.doe@example.com";
     public static final int MAX_ATTEMPTS = 3;
-    public static final int MINIMUM_CALLS = 5;
+    private static final int MINIMUM_CALLS = 5;
     public static final int SLIDING_WINDOW = 10;
 
     private static final float FAILURE_RATE_THRESHOLD = 50;

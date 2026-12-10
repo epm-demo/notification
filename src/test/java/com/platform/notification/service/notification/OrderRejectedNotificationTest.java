@@ -8,13 +8,14 @@ import org.junit.jupiter.api.Test;
 
 class OrderRejectedNotificationTest {
 
+    private static final UUID CLIENT_ID = UUID.fromString("5d2b7e64-0c1f-4a8e-b3f9-7a6c2e9d1b40");
     private static final String ORDER_REFERENCE = "SF-2026-000318";
 
     private final NotificationTexts texts = NotificationFixtures.englishTexts();
 
     @Test
     void compose_shouldIncludeReason_whenReasonPresent() {
-        var notification = new OrderRejectedNotification(UUID.randomUUID(), ORDER_REFERENCE, "Out of season");
+        var notification = new OrderRejectedNotification(CLIENT_ID, ORDER_REFERENCE, "Out of season");
 
         var message = notification.compose(texts);
 
@@ -25,7 +26,7 @@ class OrderRejectedNotificationTest {
 
     @Test
     void compose_shouldOmitReason_whenReasonAbsent() {
-        var notification = new OrderRejectedNotification(UUID.randomUUID(), ORDER_REFERENCE);
+        var notification = new OrderRejectedNotification(CLIENT_ID, ORDER_REFERENCE);
 
         var message = notification.compose(texts);
 
@@ -36,7 +37,7 @@ class OrderRejectedNotificationTest {
     @Test
     void compose_shouldKeepReasonLiteral_whenReasonContainsFormatCharacters() {
         var reason = "Price {0} isn't valid";
-        var notification = new OrderRejectedNotification(UUID.randomUUID(), ORDER_REFERENCE, reason);
+        var notification = new OrderRejectedNotification(CLIENT_ID, ORDER_REFERENCE, reason);
 
         var message = notification.compose(texts);
 

@@ -2,60 +2,60 @@ package com.platform.notification.event.orderaccepted;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
-import com.platform.notification.event.EventPayloadReader;
 import com.platform.notification.service.notification.Notification;
 import com.platform.notification.service.notification.NotificationDispatcher;
-import com.platform.notification.service.notification.NotificationKind;
-import com.platform.notification.service.payload.EventEnvelope;
-import com.platform.notification.service.payload.OrderAcceptedPayload;
-import com.platform.notification.service.payload.OrderLinePayload;
+import com.platform.notification.service.notification.NotificationTexts;
+import com.platform.notification.service.notification.OrderAcceptedNotification;
 import com.platform.notification.support.NotificationFixtures;
-import java.time.Instant;
-import java.util.List;
+import com.platform.notification.support.PayloadReading;
+import java.math.BigDecimal;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 @ExtendWith(MockitoExtension.class)
 class OrderAcceptedHandlerTest {
 
-    @Mock
-    private EventPayloadReader payloadReader;
+    private static final UUID ORDER_ID = UUID.fromString("e4f7c2a9-1b3d-4e6f-8a0c-5d9b2f7e1c34");
+    private static final UUID CLIENT_ID = UUID.fromString("5d2b7e64-0c1f-4a8e-b3f9-7a6c2e9d1b40");
+    private static final String PAYLOAD = """
+            {
+              "orderId": "%s",
+              "sourceOrderId": "SF-2026-000318",
+              "clientId": "%s",
+              "currency": "KZT",
+              "lines": [
+                {"quantity": "2", "unitPrice": "10200.00"},
+                {"quantity": "1.5", "unitPrice": "100.00"}
+              ]
+            }
+            """.formatted(ORDER_ID, CLIENT_ID);
+
+    private final NotificationTexts texts = NotificationFixtures.englishTexts();
 
     @Mock
     private NotificationDispatcher dispatcher;
 
-    @InjectMocks
     private OrderAcceptedHandler handler;
 
-    @Test
-    void handle_shouldDispatchNotification_whenPayloadIsValid() {
-        var payloadNode = JsonMapper.builder().build().readTree("{\"currency\":\"KZT\"}");
-        var clientId = UUID.randomUUID();
-        var orderId = UUID.randomUUID();
-        var order = new OrderAcceptedPayload(orderId, clientId, "KZT", List.of(
-                new OrderLinePayload("2", "10200.00"),
-                new OrderLinePayload("3", "50.00")));
-        when(payloadReader.read(payloadNode, OrderAcceptedPayload.class)).thenReturn(order);
+    @BeforeEach
+    void setUp() {
+        handler = new OrderAcceptedHandler(PayloadReading.reader(), dispatcher);
+    }
 
-        handler.handle(new EventEnvelope<JsonNode>(UUID.randomUUID(), "OrderAccepted", 1, Instant.now(), payloadNode));
+    @Test
+    void handle_shouldDispatchOrderSummaryToClient_whenPayloadIsValid() {
+        handler.handle(PayloadReading.envelope("OrderAccepted", PAYLOAD));
 
         var captor = ArgumentCaptor.forClass(Notification.class);
         verify(dispatcher).dispatch(captor.capture());
-        var notification = captor.getValue();
-        assertThat(notification.kind()).isEqualTo(NotificationKind.ORDER_ACCEPTED);
-        assertThat(notification.clientId()).isEqualTo(clientId);
-        assertThat(notification.compose(NotificationFixtures.englishTexts()).body())
-                .contains(orderId.toString())
-                .contains("Lines: 2")
-                .contains("Total: 20550.00 KZT");
+        var expected = new OrderAcceptedNotification(CLIENT_ID, ORDER_ID, 2, new BigDecimal("20550.00"), "KZT");
+        assertThat(captor.getValue().clientId()).isEqualTo(CLIENT_ID);
+        assertThat(captor.getValue().compose(texts)).isEqualTo(expected.compose(texts));
     }
 }

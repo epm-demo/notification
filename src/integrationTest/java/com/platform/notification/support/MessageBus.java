@@ -24,7 +24,7 @@ public final class MessageBus {
             "ReportReady");
     private static final String MAX_RECEIVE_COUNT = "10";
     private static final String VISIBILITY_TIMEOUT_SECONDS = "2";
-    private static final int MAX_PEEKED_MESSAGES = 10;
+    private static final int MAX_MESSAGES_PER_RECEIVE = 10;
 
     private static final MessageBus INSTANCE = new MessageBus();
 
@@ -33,6 +33,7 @@ public final class MessageBus {
     private final String topicArn;
     private final String queueUrl;
     private final String deadLetterQueueUrl;
+    private final Map<String, String> queueUrls;
 
     private MessageBus() {
         var endpoint = URI.create(TestContainers.motoEndpoint());
@@ -52,15 +53,12 @@ public final class MessageBus {
         topicArn = snsClient.createTopic(request -> request.name(TOPIC_NAME)).topicArn();
         deadLetterQueueUrl = sqsClient.createQueue(request -> request.queueName(NOTIFICATION_DLQ)).queueUrl();
         queueUrl = createMainQueue();
+        queueUrls = Map.of(NOTIFICATION_QUEUE, queueUrl, NOTIFICATION_DLQ, deadLetterQueueUrl);
         subscribeMainQueue();
     }
 
     public static MessageBus instance() {
         return INSTANCE;
-    }
-
-    public String topicArn() {
-        return topicArn;
     }
 
     public void publish(String eventType, String body) {
@@ -74,15 +72,40 @@ public final class MessageBus {
                 .messageAttributes(Map.of(EVENT_TYPE_ATTRIBUTE, attribute)));
     }
 
-    public List<String> peekDeadLetterBodies() {
+    public boolean isDrained(String queueName) {
+        var attributes = sqsClient.getQueueAttributes(request -> request
+                .queueUrl(queueUrls.get(queueName))
+                .attributeNames(QueueAttributeName.APPROXIMATE_NUMBER_OF_MESSAGES,
+                        QueueAttributeName.APPROXIMATE_NUMBER_OF_MESSAGES_NOT_VISIBLE))
+                .attributes();
+        return "0".equals(attributes.get(QueueAttributeName.APPROXIMATE_NUMBER_OF_MESSAGES))
+                && "0".equals(attributes.get(QueueAttributeName.APPROXIMATE_NUMBER_OF_MESSAGES_NOT_VISIBLE));
+    }
+
+    public void drainAll() {
+        queueUrls.keySet().forEach(this::drain);
+    }
+
+    private void drain(String queueName) {
+        var batch = receiveBatch(queueName);
+        while (!batch.isEmpty()) {
+            batch.forEach(message -> delete(queueName, message));
+            batch = receiveBatch(queueName);
+        }
+    }
+
+    private List<Message> receiveBatch(String queueName) {
         return sqsClient.receiveMessage(request -> request
-                .queueUrl(deadLetterQueueUrl)
-                .maxNumberOfMessages(MAX_PEEKED_MESSAGES)
-                .visibilityTimeout(0))
-                .messages()
-                .stream()
-                .map(Message::body)
-                .toList();
+                .queueUrl(queueUrls.get(queueName))
+                .maxNumberOfMessages(MAX_MESSAGES_PER_RECEIVE)
+                .waitTimeSeconds(0))
+                .messages();
+    }
+
+    private void delete(String queueName, Message message) {
+        sqsClient.deleteMessage(request -> request
+                .queueUrl(queueUrls.get(queueName))
+                .receiptHandle(message.receiptHandle()));
     }
 
     private String createMainQueue() {

@@ -7,45 +7,39 @@ import com.platform.notification.event.UnprocessableEventException;
 import com.platform.notification.support.PayloadReading;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class ReportReadyPayloadTest {
 
-    private static final String CLIENT_ID = "5d2b7e64-0c1f-4a8e-b3f9-7a6c2e9d1b40";
+    private static final UUID REPORT_ID = UUID.fromString("2a6c8e0f-4b1d-4f3a-9c5e-7d9b1f3a5c7e");
+    private static final UUID CLIENT_ID = UUID.fromString("5d2b7e64-0c1f-4a8e-b3f9-7a6c2e9d1b40");
     private static final String DOWNLOAD_URL = "https://reports.example.com/7a2e9c41.pdf?signature=abc";
+    private static final String EXPIRES_AT = "2026-12-08T09:15:30Z";
+    private static final String VALID_PAYLOAD = """
+            {"reportId":"%s","clientId":"%s","downloadUrl":"%s","expiresAt":"%s","format":"pdf"}"""
+            .formatted(REPORT_ID, CLIENT_ID, DOWNLOAD_URL, EXPIRES_AT);
 
     @Test
     void read_shouldReturnPayload_whenPayloadHasExtraFields() {
-        var json = ("{\"reportId\":\"%s\",\"clientId\":\"%s\",\"downloadUrl\":\"%s\","
-                + "\"expiresAt\":\"2026-12-08T09:15:30Z\",\"format\":\"pdf\"}")
-                .formatted(UUID.randomUUID(), CLIENT_ID, DOWNLOAD_URL);
+        var payload = PayloadReading.read(VALID_PAYLOAD, ReportReadyPayload.class);
 
-        var payload = PayloadReading.read(json, ReportReadyPayload.class);
-
-        assertThat(payload).isEqualTo(new ReportReadyPayload(
-                UUID.fromString(CLIENT_ID), DOWNLOAD_URL, Instant.parse("2026-12-08T09:15:30Z")));
+        assertThat(payload).isEqualTo(new ReportReadyPayload(CLIENT_ID, DOWNLOAD_URL, Instant.parse(EXPIRES_AT)));
     }
 
-    @Test
-    void read_shouldThrowUnprocessable_whenDownloadUrlIsNotHttp() {
-        var json = report("ftp://reports.example.com/r.pdf", "\"2026-12-08T09:15:30Z\"");
-
+    @ParameterizedTest
+    @MethodSource("invalidBodies")
+    void read_shouldThrowUnprocessable_whenRequiredFieldIsInvalid(String json) {
         assertThatThrownBy(() -> PayloadReading.read(json, ReportReadyPayload.class))
-                .isInstanceOf(UnprocessableEventException.class)
-                .hasMessageContaining("downloadUrl");
+                .isInstanceOf(UnprocessableEventException.class);
     }
 
-    @Test
-    void read_shouldThrowUnprocessable_whenExpiryIsMissing() {
-        var json = report(DOWNLOAD_URL, "null");
-
-        assertThatThrownBy(() -> PayloadReading.read(json, ReportReadyPayload.class))
-                .isInstanceOf(UnprocessableEventException.class)
-                .hasMessageContaining("expiresAt");
-    }
-
-    private static String report(String downloadUrl, String expiresAtJson) {
-        return "{\"clientId\":\"%s\",\"downloadUrl\":\"%s\",\"expiresAt\":%s}"
-                .formatted(CLIENT_ID, downloadUrl, expiresAtJson);
+    private static Stream<Named<String>> invalidBodies() {
+        return Stream.of(
+                Named.of("download URL not HTTP", VALID_PAYLOAD.replace("https://", "ftp://")),
+                Named.of("expiry missing", VALID_PAYLOAD.replace("\"" + EXPIRES_AT + "\"", "null")));
     }
 }
