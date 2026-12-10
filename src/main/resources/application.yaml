@@ -1,0 +1,72 @@
+spring:
+  application:
+    name: notification
+  messages:
+    basename: messages
+    fallback-to-system-locale: false
+    always-use-message-format: true
+  cloud:
+    aws:
+      endpoint: ${NOTIFICATION_AWS_ENDPOINT:http://127.0.0.1:5000}
+      region:
+        static: ${NOTIFICATION_AWS_REGION:us-east-1}
+      credentials:
+        access-key: ${NOTIFICATION_AWS_ACCESS_KEY_ID:test}
+        secret-key: ${NOTIFICATION_AWS_SECRET_ACCESS_KEY:test}
+      sqs:
+        queue-not-found-strategy: fail
+        listener:
+          max-messages-per-poll: ${NOTIFICATION_CONSUMER_MAX_MESSAGES:10}
+          poll-timeout: ${NOTIFICATION_CONSUMER_WAIT_TIME:10s}
+      dynamodb:
+        endpoint: ${NOTIFICATION_AWS_ENDPOINT:http://127.0.0.1:5000}
+        region: ${NOTIFICATION_AWS_REGION:us-east-1}
+
+server:
+  port: ${NOTIFICATION_PORT:8081}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+logging:
+  structured:
+    format:
+      console: ecs
+
+notification:
+  aws:
+    queue-name: ${NOTIFICATION_QUEUE_NAME:notification}
+    table-name: ${NOTIFICATION_TABLE_NAME:notification}
+  consumer:
+    enabled: ${NOTIFICATION_CONSUMER_ENABLED:true}
+  locale: ${NOTIFICATION_LOCALE:en}
+  email:
+    sender: ${NOTIFICATION_EMAIL_SENDER:no-reply@notification.local}
+    endpoint: ${NOTIFICATION_SES_ENDPOINT:${spring.cloud.aws.endpoint:}}
+    api-call-timeout: ${NOTIFICATION_EMAIL_API_CALL_TIMEOUT:5s}
+    api-call-attempt-timeout: ${NOTIFICATION_EMAIL_API_CALL_ATTEMPT_TIMEOUT:3s}
+    retry:
+      max-attempts: ${NOTIFICATION_EMAIL_RETRY_MAX_ATTEMPTS:3}
+      wait-duration: ${NOTIFICATION_EMAIL_RETRY_WAIT_DURATION:500ms}
+    circuit-breaker:
+      failure-rate-threshold: ${NOTIFICATION_EMAIL_CIRCUIT_BREAKER_FAILURE_RATE_THRESHOLD:50}
+      sliding-window-size: ${NOTIFICATION_EMAIL_CIRCUIT_BREAKER_SLIDING_WINDOW_SIZE:10}
+      minimum-number-of-calls: ${NOTIFICATION_EMAIL_CIRCUIT_BREAKER_MINIMUM_NUMBER_OF_CALLS:5}
+      wait-in-open-state: ${NOTIFICATION_EMAIL_CIRCUIT_BREAKER_WAIT_IN_OPEN_STATE:30s}
+      permitted-calls-in-half-open-state: ${NOTIFICATION_EMAIL_CIRCUIT_BREAKER_PERMITTED_CALLS_IN_HALF_OPEN_STATE:2}
+
+---
+spring:
+  config:
+    activate:
+      on-profile: local
+
+logging:
+  structured:
+    format:
+      console:
+  level:
+    com.platform.notification: DEBUG
