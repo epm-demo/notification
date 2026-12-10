@@ -43,10 +43,6 @@ notification:
   consumer:
     enabled: ${NOTIFICATION_CONSUMER_ENABLED:true}
   locale: ${NOTIFICATION_LOCALE:en}
-  routing:
-    order-accepted: ${NOTIFICATION_ROUTING_ORDER_ACCEPTED:email}
-    order-rejected: ${NOTIFICATION_ROUTING_ORDER_REJECTED:email}
-    report-ready: ${NOTIFICATION_ROUTING_REPORT_READY:email}
   email:
     sender: ${NOTIFICATION_EMAIL_SENDER:no-reply@notification.local}
     endpoint: ${NOTIFICATION_SES_ENDPOINT:${spring.cloud.aws.endpoint:}}

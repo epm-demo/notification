@@ -11,7 +11,9 @@ public final class PayloadReading {
     private PayloadReading() {}
 
     public static <T> T read(String payloadJson, Class<T> type) {
-        var reader = new EventPayloadReader(JSON_MAPPER, Validation.buildDefaultValidatorFactory().getValidator());
-        return reader.read(JSON_MAPPER.readTree(payloadJson), type);
+        try (var validatorFactory = Validation.buildDefaultValidatorFactory()) {
+            var reader = new EventPayloadReader(JSON_MAPPER, validatorFactory.getValidator());
+            return reader.read(JSON_MAPPER.readTree(payloadJson), type);
+        }
     }
 }

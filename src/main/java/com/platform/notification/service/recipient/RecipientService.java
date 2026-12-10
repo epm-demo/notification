@@ -1,8 +1,8 @@
 package com.platform.notification.service.recipient;
 
-import com.platform.notification.domain.recipient.Channel;
-import com.platform.notification.domain.recipient.Recipient;
-import com.platform.notification.domain.recipient.RecipientRepository;
+import com.platform.notification.entities.recipient.Channel;
+import com.platform.notification.entities.recipient.Recipient;
+import com.platform.notification.repositories.RecipientRepository;
 import com.platform.notification.service.payload.ClientChangedPayload;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;

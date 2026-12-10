@@ -2,9 +2,9 @@ package com.platform.notification.service.recipient;
 
 import static org.mockito.Mockito.verify;
 
-import com.platform.notification.domain.recipient.Channel;
-import com.platform.notification.domain.recipient.Recipient;
-import com.platform.notification.domain.recipient.RecipientRepository;
+import com.platform.notification.entities.recipient.Channel;
+import com.platform.notification.entities.recipient.Recipient;
+import com.platform.notification.repositories.RecipientRepository;
 import com.platform.notification.service.payload.ClientChangedPayload;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;

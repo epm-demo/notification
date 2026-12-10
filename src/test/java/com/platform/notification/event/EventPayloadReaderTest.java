@@ -5,8 +5,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.platform.notification.service.payload.ClientChangedPayload;
 import jakarta.validation.Validation;
+import jakarta.validation.ValidatorFactory;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -14,9 +19,26 @@ class EventPayloadReaderTest {
 
     private static final String EMAIL = "jane.doe@example.com";
 
+    private static ValidatorFactory validatorFactory;
+
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
-    private final EventPayloadReader reader = new EventPayloadReader(jsonMapper,
-            Validation.buildDefaultValidatorFactory().getValidator());
+
+    private EventPayloadReader reader;
+
+    @BeforeAll
+    static void createValidatorFactory() {
+        validatorFactory = Validation.buildDefaultValidatorFactory();
+    }
+
+    @AfterAll
+    static void closeValidatorFactory() {
+        validatorFactory.close();
+    }
+
+    @BeforeEach
+    void setUp() {
+        reader = new EventPayloadReader(jsonMapper, validatorFactory.getValidator());
+    }
 
     @Test
     void read_shouldReturnPayload_whenPayloadMatchesContract() {
@@ -47,6 +69,15 @@ class EventPayloadReaderTest {
         assertThatThrownBy(() -> reader.read(node, ClientChangedPayload.class))
                 .isInstanceOf(UnprocessableEventException.class)
                 .hasMessageContaining("ClientChangedPayload");
+    }
+
+    @Test
+    void read_shouldAttachJacksonCause_whenPayloadHasWrongShape() {
+        var node = jsonMapper.readTree("{\"clientId\":\"not-a-uuid\",\"name\":\"Acme\"}");
+
+        assertThatThrownBy(() -> reader.read(node, ClientChangedPayload.class))
+                .isInstanceOf(UnprocessableEventException.class)
+                .hasCauseInstanceOf(JacksonException.class);
     }
 
     @Test

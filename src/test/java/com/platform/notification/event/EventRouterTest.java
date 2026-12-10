@@ -1,5 +1,6 @@
 package com.platform.notification.event;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -47,9 +49,9 @@ class EventRouterTest {
         ArgumentCaptor<EventEnvelope<JsonNode>> captor = ArgumentCaptor.forClass(EventEnvelope.class);
         verify(handler).handle(captor.capture());
         var handled = captor.getValue();
-        org.assertj.core.api.Assertions.assertThat(handled.eventId()).isEqualTo(eventId);
-        org.assertj.core.api.Assertions.assertThat(handled.eventType()).isEqualTo(KNOWN_TYPE);
-        org.assertj.core.api.Assertions.assertThat(handled.payload().path("name").asString()).isEqualTo("Acme");
+        assertThat(handled.eventId()).isEqualTo(eventId);
+        assertThat(handled.eventType()).isEqualTo(KNOWN_TYPE);
+        assertThat(handled.payload().path("name").asString()).isEqualTo("Acme");
     }
 
     @Test
@@ -67,6 +69,13 @@ class EventRouterTest {
         assertThatThrownBy(() -> router.route("{\"eventId\": "))
                 .isInstanceOf(UnprocessableEventException.class);
         verify(handler, never()).handle(any());
+    }
+
+    @Test
+    void route_shouldAttachJacksonCause_whenBodyIsNotAnEnvelope() {
+        assertThatThrownBy(() -> router.route("{\"eventId\": "))
+                .isInstanceOf(UnprocessableEventException.class)
+                .hasCauseInstanceOf(JacksonException.class);
     }
 
     @Test

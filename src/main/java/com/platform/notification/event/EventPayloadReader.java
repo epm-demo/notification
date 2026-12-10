@@ -36,7 +36,7 @@ public class EventPayloadReader {
                     .readValue(payload);
         } catch (JacksonException e) {
             throw new UnprocessableEventException(
-                    "%s payload does not match the contract".formatted(type.getSimpleName()));
+                    "%s payload does not match the contract".formatted(type.getSimpleName()), e);
         }
     }
 

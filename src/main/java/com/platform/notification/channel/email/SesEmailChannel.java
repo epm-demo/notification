@@ -1,8 +1,8 @@
 package com.platform.notification.channel.email;
 
-import com.platform.notification.config.EmailProperties;
-import com.platform.notification.domain.recipient.Channel;
-import com.platform.notification.domain.recipient.Recipient;
+import com.platform.notification.config.email.EmailProperties;
+import com.platform.notification.entities.recipient.Channel;
+import com.platform.notification.entities.recipient.Recipient;
 import com.platform.notification.service.channel.NotificationChannel;
 import com.platform.notification.service.notification.NotificationMessage;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;

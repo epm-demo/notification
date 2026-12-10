@@ -10,16 +10,17 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.platform.notification.config.EmailProperties;
-import com.platform.notification.config.EmailResilienceConfig;
-import com.platform.notification.domain.recipient.Channel;
-import com.platform.notification.domain.recipient.Recipient;
+import com.platform.notification.config.email.EmailProperties;
+import com.platform.notification.config.email.EmailResilienceConfig;
+import com.platform.notification.entities.recipient.Channel;
+import com.platform.notification.entities.recipient.Recipient;
 import com.platform.notification.service.notification.NotificationMessage;
 import com.platform.notification.support.EmailFixtures;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.util.UUID;
 import java.util.stream.IntStream;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -48,16 +49,23 @@ class SesEmailChannelTest {
 
     private CircuitBreaker circuitBreaker;
 
+    private SesEmailChannel channel;
+
+    @BeforeEach
+    void setUp() {
+        channel = channelWith(EmailFixtures.properties(""));
+    }
+
     @Test
-    void channel_shouldBeEmail() {
-        assertThat(channel().channel()).isEqualTo(Channel.EMAIL);
+    void channel_shouldReturnEmail_whenQueried() {
+        assertThat(channel.channel()).isEqualTo(Channel.EMAIL);
     }
 
     @Test
     void send_shouldSendSimpleEmailFromConfiguredSender_whenCalled() {
         when(sesClient.sendEmail(any(SendEmailRequest.class))).thenReturn(SENT);
 
-        channel().send(RECIPIENT, MESSAGE);
+        channel.send(RECIPIENT, MESSAGE);
 
         var captor = ArgumentCaptor.forClass(SendEmailRequest.class);
         verify(sesClient).sendEmail(captor.capture());
@@ -78,7 +86,7 @@ class SesEmailChannelTest {
                 .thenThrow(EmailFixtures.throttled("request-1"))
                 .thenReturn(SENT);
 
-        channel().send(RECIPIENT, MESSAGE);
+        channel.send(RECIPIENT, MESSAGE);
 
         verify(sesClient, times(2)).sendEmail(any(SendEmailRequest.class));
     }
@@ -90,7 +98,7 @@ class SesEmailChannelTest {
                 EmailFixtures.serverError("request-2"),
                 EmailFixtures.serverError("request-3"));
 
-        assertThatThrownBy(() -> channel().send(RECIPIENT, MESSAGE))
+        assertThatThrownBy(() -> channel.send(RECIPIENT, MESSAGE))
                 .isInstanceOf(EmailSendFailedException.class)
                 .hasMessageContaining("request-3")
                 .hasMessageContaining(CLIENT_ID.toString())
@@ -102,7 +110,7 @@ class SesEmailChannelTest {
     void send_shouldFailAfterRetries_whenClientFailurePersists() {
         when(sesClient.sendEmail(any(SendEmailRequest.class))).thenThrow(EmailFixtures.clientFailure());
 
-        assertThatThrownBy(() -> channel().send(RECIPIENT, MESSAGE)).isInstanceOf(SdkClientException.class);
+        assertThatThrownBy(() -> channel.send(RECIPIENT, MESSAGE)).isInstanceOf(SdkClientException.class);
 
         verify(sesClient, times(EmailFixtures.MAX_ATTEMPTS)).sendEmail(any(SendEmailRequest.class));
     }
@@ -111,7 +119,7 @@ class SesEmailChannelTest {
     void send_shouldFailAfterOneCall_whenSesRejectsPermanently() {
         when(sesClient.sendEmail(any(SendEmailRequest.class))).thenThrow(EmailFixtures.rejected("request-1"));
 
-        assertThatThrownBy(() -> channel().send(RECIPIENT, MESSAGE))
+        assertThatThrownBy(() -> channel.send(RECIPIENT, MESSAGE))
                 .isInstanceOf(EmailSendFailedException.class)
                 .hasMessageContaining("MessageRejectedException")
                 .hasMessageContaining("400")
@@ -123,7 +131,6 @@ class SesEmailChannelTest {
     @Test
     void send_shouldKeepCircuitClosed_whenPermanentFailuresRepeat() {
         when(sesClient.sendEmail(any(SendEmailRequest.class))).thenThrow(EmailFixtures.rejected("request-1"));
-        var channel = channel();
 
         IntStream.range(0, EmailFixtures.SLIDING_WINDOW)
                 .forEach(attempt -> assertThatThrownBy(() -> channel.send(RECIPIENT, MESSAGE))
@@ -137,7 +144,7 @@ class SesEmailChannelTest {
     void send_shouldNotExposeAddress_whenSesFailureMentionsIt(CapturedOutput output) {
         when(sesClient.sendEmail(any(SendEmailRequest.class))).thenThrow(EmailFixtures.serverError("request-1"));
 
-        var thrown = catchThrowable(() -> channel().send(RECIPIENT, MESSAGE));
+        var thrown = catchThrowable(() -> channel.send(RECIPIENT, MESSAGE));
 
         assertThat(thrown).isInstanceOf(EmailSendFailedException.class);
         assertThat(thrown.getMessage()).doesNotContain(ADDRESS);
@@ -148,7 +155,6 @@ class SesEmailChannelTest {
 
     @Test
     void send_shouldFailWithoutCallingSes_whenCircuitIsOpen() {
-        var channel = channel();
         circuitBreaker.transitionToOpenState();
 
         assertThatThrownBy(() -> channel.send(RECIPIENT, MESSAGE)).isInstanceOf(CallNotPermittedException.class);
@@ -159,19 +165,16 @@ class SesEmailChannelTest {
     @Test
     void send_shouldStopRetrying_whenCircuitOpensDuringRetries() {
         when(sesClient.sendEmail(any(SendEmailRequest.class))).thenThrow(EmailFixtures.serverError("request-1"));
-        var channel = channel(EmailFixtures.properties("", MINIMUM_CALLS_BELOW_MAX_ATTEMPTS));
+        var fastOpeningChannel = channelWith(EmailFixtures.properties("", MINIMUM_CALLS_BELOW_MAX_ATTEMPTS));
 
-        assertThatThrownBy(() -> channel.send(RECIPIENT, MESSAGE)).isInstanceOf(CallNotPermittedException.class);
+        assertThatThrownBy(() -> fastOpeningChannel.send(RECIPIENT, MESSAGE))
+                .isInstanceOf(CallNotPermittedException.class);
 
         verify(sesClient, times(MINIMUM_CALLS_BELOW_MAX_ATTEMPTS)).sendEmail(any(SendEmailRequest.class));
         assertThat(circuitBreaker.getState()).isEqualTo(CircuitBreaker.State.OPEN);
     }
 
-    private SesEmailChannel channel() {
-        return channel(EmailFixtures.properties(""));
-    }
-
-    private SesEmailChannel channel(EmailProperties properties) {
+    private SesEmailChannel channelWith(EmailProperties properties) {
         circuitBreaker = resilience.emailCircuitBreaker(properties);
         return new SesEmailChannel(sesClient, properties, resilience.emailRetry(properties), circuitBreaker);
     }

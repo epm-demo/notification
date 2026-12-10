@@ -43,7 +43,7 @@ public class EventRouter {
             }
             return envelope;
         } catch (JacksonException e) {
-            throw new UnprocessableEventException("Message body is not a valid event envelope");
+            throw new UnprocessableEventException("Message body is not a valid event envelope", e);
         }
     }
 

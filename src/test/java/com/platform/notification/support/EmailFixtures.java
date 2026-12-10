@@ -1,8 +1,8 @@
 package com.platform.notification.support;
 
-import com.platform.notification.config.EmailProperties;
-import com.platform.notification.config.EmailProperties.CircuitBreakerSettings;
-import com.platform.notification.config.EmailProperties.RetrySettings;
+import com.platform.notification.config.email.EmailProperties;
+import com.platform.notification.config.email.EmailProperties.CircuitBreakerSettings;
+import com.platform.notification.config.email.EmailProperties.RetrySettings;
 import java.time.Duration;
 import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.services.sesv2.model.InternalServiceErrorException;

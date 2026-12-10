@@ -1,8 +1,8 @@
 package com.platform.notification.service.channel;
 
-import com.platform.notification.config.NotificationProperties;
-import com.platform.notification.domain.recipient.Channel;
-import java.util.Collection;
+import com.platform.notification.entities.recipient.Channel;
+import com.platform.notification.service.exceptions.ChannelNotImplementedException;
+import com.platform.notification.service.exceptions.DuplicateChannelException;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -14,9 +14,8 @@ public class ChannelRegistry {
 
     private final Map<Channel, NotificationChannel> channels = new EnumMap<>(Channel.class);
 
-    public ChannelRegistry(List<NotificationChannel> notificationChannels, NotificationProperties properties) {
+    public ChannelRegistry(List<NotificationChannel> notificationChannels) {
         notificationChannels.forEach(this::register);
-        requireRoutedChannelsImplemented(properties);
     }
 
     public NotificationChannel channelFor(Channel channel) {
@@ -29,17 +28,5 @@ public class ChannelRegistry {
         if (channels.putIfAbsent(channel, notificationChannel) != null) {
             throw new DuplicateChannelException(channel);
         }
-    }
-
-    private void requireRoutedChannelsImplemented(NotificationProperties properties) {
-        properties.routing()
-                .values()
-                .stream()
-                .flatMap(Collection::stream)
-                .filter(channel -> !channels.containsKey(channel))
-                .findFirst()
-                .ifPresent(channel -> {
-                    throw new ChannelNotImplementedException(channel);
-                });
     }
 }

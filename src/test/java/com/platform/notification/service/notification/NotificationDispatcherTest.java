@@ -8,16 +8,16 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.platform.notification.domain.recipient.Channel;
-import com.platform.notification.domain.recipient.Recipient;
-import com.platform.notification.domain.recipient.RecipientRepository;
+import com.platform.notification.entities.recipient.Channel;
+import com.platform.notification.entities.recipient.Recipient;
+import com.platform.notification.repositories.RecipientRepository;
 import com.platform.notification.service.channel.ChannelRegistry;
 import com.platform.notification.service.channel.NotificationChannel;
+import com.platform.notification.service.exceptions.RecipientNotFoundException;
 import com.platform.notification.support.NotificationFixtures;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,55 +42,54 @@ class NotificationDispatcherTest {
     private RecipientRepository recipientRepository;
 
     @Mock
+    private ChannelRegistry channelRegistry;
+
+    @Mock
     private NotificationChannel emailChannel;
 
     private NotificationDispatcher dispatcher;
 
     @BeforeEach
     void setUp() {
-        when(emailChannel.channel()).thenReturn(Channel.EMAIL);
-        var properties = NotificationFixtures.everyKindRoutedTo(List.of(Channel.EMAIL));
-        var registry = new ChannelRegistry(List.of(emailChannel), properties);
-        dispatcher = new NotificationDispatcher(properties, recipientRepository, registry, texts);
+        dispatcher = new NotificationDispatcher(recipientRepository, channelRegistry, texts);
     }
 
     @Test
-    void dispatch_shouldSendThroughEveryRoutedChannel_whenRecipientsExist() {
-        when(recipientRepository.find(CLIENT_ID, Channel.EMAIL)).thenReturn(Optional.of(RECIPIENT));
+    void dispatch_shouldSendThroughRecipientChannel_whenRecipientExists() {
+        givenRecipientKnown();
 
         dispatcher.dispatch(notification);
 
-        var order = inOrder(recipientRepository, notification, emailChannel);
-        order.verify(recipientRepository).find(CLIENT_ID, Channel.EMAIL);
+        var order = inOrder(recipientRepository, notification, channelRegistry, emailChannel);
+        order.verify(recipientRepository).findByClientId(CLIENT_ID);
         order.verify(notification).compose(texts);
+        order.verify(channelRegistry).channelFor(Channel.EMAIL);
         order.verify(emailChannel).send(RECIPIENT, expectedMessage());
-        verifyNoMoreInteractions(recipientRepository);
     }
 
     @Test
-    void dispatch_shouldThrowRecipientNotFound_whenRecipientMissing() {
-        when(recipientRepository.find(CLIENT_ID, Channel.EMAIL)).thenReturn(Optional.empty());
+    void dispatch_shouldThrowRecipientNotFoundWithClientId_whenClientIsUnknown() {
+        givenRecipientUnknown();
 
         assertThatThrownBy(() -> dispatcher.dispatch(notification))
-                .isInstanceOfSatisfying(RecipientNotFoundException.class, failure -> {
-                    assertThat(failure.clientId()).isEqualTo(CLIENT_ID);
-                    assertThat(failure.channel()).isEqualTo(Channel.EMAIL);
-                });
+                .isInstanceOfSatisfying(RecipientNotFoundException.class,
+                        failure -> assertThat(failure.clientId()).isEqualTo(CLIENT_ID))
+                .hasMessageContaining(CLIENT_ID.toString());
     }
 
     @Test
-    void dispatch_shouldSendNothing_whenAnyRecipientMissing() {
-        when(recipientRepository.find(CLIENT_ID, Channel.EMAIL)).thenReturn(Optional.empty());
+    void dispatch_shouldSendNothing_whenRecipientMissing() {
+        givenRecipientUnknown();
 
         assertThatThrownBy(() -> dispatcher.dispatch(notification)).isInstanceOf(RecipientNotFoundException.class);
 
         verify(notification, never()).compose(any());
-        verify(emailChannel, never()).send(any(), any());
+        verifyNoInteractions(channelRegistry, emailChannel);
     }
 
     @Test
     void dispatch_shouldPropagateFailure_whenChannelFails() {
-        when(recipientRepository.find(CLIENT_ID, Channel.EMAIL)).thenReturn(Optional.of(RECIPIENT));
+        givenRecipientKnown();
         var failure = new IllegalStateException("channel unavailable");
         doThrow(failure).when(emailChannel).send(any(), any());
 
@@ -99,7 +98,7 @@ class NotificationDispatcherTest {
 
     @Test
     void dispatch_shouldLogSentWithoutAddress_whenSent(CapturedOutput output) {
-        when(recipientRepository.find(CLIENT_ID, Channel.EMAIL)).thenReturn(Optional.of(RECIPIENT));
+        givenRecipientKnown();
 
         dispatcher.dispatch(notification);
 
@@ -110,32 +109,41 @@ class NotificationDispatcherTest {
     }
 
     @Test
-    void dispatchIfRecipientsKnown_shouldSendAndReturnTrue_whenRecipientsExist() {
-        when(recipientRepository.find(CLIENT_ID, Channel.EMAIL)).thenReturn(Optional.of(RECIPIENT));
+    void dispatchIfRecipientKnown_shouldSendAndReturnTrue_whenRecipientExists() {
+        givenRecipientKnown();
 
-        var dispatched = dispatcher.dispatchIfRecipientsKnown(notification);
+        var dispatched = dispatcher.dispatchIfRecipientKnown(notification);
 
         assertThat(dispatched).isTrue();
         verify(emailChannel).send(RECIPIENT, expectedMessage());
     }
 
     @Test
-    void dispatchIfRecipientsKnown_shouldSendNothingAndReturnFalse_whenRecipientMissing() {
-        when(recipientRepository.find(CLIENT_ID, Channel.EMAIL)).thenReturn(Optional.empty());
+    void dispatchIfRecipientKnown_shouldSendNothingAndReturnFalse_whenRecipientMissing() {
+        givenRecipientUnknown();
 
-        var dispatched = dispatcher.dispatchIfRecipientsKnown(notification);
+        var dispatched = dispatcher.dispatchIfRecipientKnown(notification);
 
         assertThat(dispatched).isFalse();
-        verify(emailChannel, never()).send(any(), any());
+        verifyNoInteractions(channelRegistry, emailChannel);
     }
 
     @Test
-    void dispatchIfRecipientsKnown_shouldPropagateFailure_whenChannelFails() {
-        when(recipientRepository.find(CLIENT_ID, Channel.EMAIL)).thenReturn(Optional.of(RECIPIENT));
+    void dispatchIfRecipientKnown_shouldPropagateFailure_whenChannelFails() {
+        givenRecipientKnown();
         var failure = new IllegalStateException("channel unavailable");
         doThrow(failure).when(emailChannel).send(any(), any());
 
-        assertThatThrownBy(() -> dispatcher.dispatchIfRecipientsKnown(notification)).isSameAs(failure);
+        assertThatThrownBy(() -> dispatcher.dispatchIfRecipientKnown(notification)).isSameAs(failure);
+    }
+
+    private void givenRecipientKnown() {
+        when(recipientRepository.findByClientId(CLIENT_ID)).thenReturn(Optional.of(RECIPIENT));
+        when(channelRegistry.channelFor(Channel.EMAIL)).thenReturn(emailChannel);
+    }
+
+    private void givenRecipientUnknown() {
+        when(recipientRepository.findByClientId(CLIENT_ID)).thenReturn(Optional.empty());
     }
 
     private NotificationMessage expectedMessage() {
