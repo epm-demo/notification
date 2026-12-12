@@ -9,7 +9,8 @@ import org.junit.jupiter.api.Test;
 
 class OrderRejectedConsumerIT extends IntegrationTest {
 
-    private static final String SOURCE_ORDER_ID = "SF-2026-000318";
+    private static final String SOURCE_ORDER_ID = UUID.randomUUID().toString();
+    private static final String SHORT_ORDER_ID = SOURCE_ORDER_ID.substring(0, 8);
 
     @Test
     void consume_shouldEmailReason_whenReasonPresent() {
@@ -21,8 +22,9 @@ class OrderRejectedConsumerIT extends IntegrationTest {
         bus.publish("OrderRejected", orderRejected("\"" + orderId + "\"", clientId, "Out of season"));
 
         var email = awaitEmailTo(address);
-        assertThat(email.subject()).isEqualTo("Order " + orderId + " rejected");
-        assertThat(email.body()).isEqualTo("Your order " + orderId + " has been rejected.\nReason: Out of season");
+        assertThat(email.subject()).isEqualTo("Order " + SHORT_ORDER_ID + " rejected");
+        assertThat(email.body())
+                .isEqualTo("Your order " + SHORT_ORDER_ID + " has been rejected.\nReason: Out of season");
     }
 
     @Test
@@ -34,9 +36,9 @@ class OrderRejectedConsumerIT extends IntegrationTest {
         bus.publish("OrderRejected", orderRejected("null", clientId, "Unknown product"));
 
         var email = awaitEmailTo(address);
-        assertThat(email.subject()).isEqualTo("Order " + SOURCE_ORDER_ID + " rejected");
+        assertThat(email.subject()).isEqualTo("Order " + SHORT_ORDER_ID + " rejected");
         assertThat(email.body())
-                .isEqualTo("Your order " + SOURCE_ORDER_ID + " has been rejected.\nReason: Unknown product");
+                .isEqualTo("Your order " + SHORT_ORDER_ID + " has been rejected.\nReason: Unknown product");
     }
 
     @Test
