@@ -4,6 +4,7 @@ import com.platform.notification.event.EventHandler;
 import com.platform.notification.event.EventPayloadReader;
 import com.platform.notification.service.notification.NotificationDispatcher;
 import com.platform.notification.service.notification.OrderAcceptedNotification;
+import com.platform.notification.service.notification.ShortOrderId;
 import com.platform.notification.service.payload.EventEnvelope;
 import com.platform.notification.service.payload.OrderAcceptedPayload;
 import lombok.RequiredArgsConstructor;
@@ -29,9 +30,8 @@ public class OrderAcceptedHandler implements EventHandler {
         var order = payloadReader.read(envelope.payload(), OrderAcceptedPayload.class);
         dispatcher.dispatch(new OrderAcceptedNotification(
                 order.clientId(),
-                order.orderId(),
+                ShortOrderId.of(order.sourceOrderId()),
                 order.lines().size(),
-                order.totalAmount(),
-                order.currency()));
+                order.totalAmount()));
     }
 }

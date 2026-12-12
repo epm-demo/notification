@@ -5,9 +5,9 @@ import com.platform.notification.event.EventPayloadReader;
 import com.platform.notification.logging.LogEvent;
 import com.platform.notification.service.notification.NotificationDispatcher;
 import com.platform.notification.service.notification.OrderRejectedNotification;
+import com.platform.notification.service.notification.ShortOrderId;
 import com.platform.notification.service.payload.EventEnvelope;
 import com.platform.notification.service.payload.OrderRejectedPayload;
-import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -48,7 +48,7 @@ public class OrderRejectedHandler implements EventHandler {
     }
 
     private static OrderRejectedNotification toNotification(OrderRejectedPayload order) {
-        var orderReference = order.orderId().map(UUID::toString).orElse(order.sourceOrderId());
+        var orderReference = ShortOrderId.of(order.sourceOrderId());
         return order.reason()
                 .map(reason -> new OrderRejectedNotification(order.clientId(), orderReference, reason))
                 .orElseGet(() -> new OrderRejectedNotification(order.clientId(), orderReference));

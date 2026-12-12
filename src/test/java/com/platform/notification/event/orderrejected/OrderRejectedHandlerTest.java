@@ -28,7 +28,8 @@ class OrderRejectedHandlerTest {
 
     private static final UUID ORDER_ID = UUID.fromString("e4f7c2a9-1b3d-4e6f-8a0c-5d9b2f7e1c34");
     private static final UUID CLIENT_ID = UUID.fromString("5d2b7e64-0c1f-4a8e-b3f9-7a6c2e9d1b40");
-    private static final String SOURCE_ORDER_ID = "SF-2026-000318";
+    private static final String SOURCE_ORDER_ID = "a1b2c3d4-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+    private static final String SHORT_ORDER_ID = "a1b2c3d4";
 
     private final NotificationTexts texts = NotificationFixtures.englishTexts();
 
@@ -43,11 +44,11 @@ class OrderRejectedHandlerTest {
     }
 
     @Test
-    void handle_shouldDispatchOrderIdAndReason_whenOrderIdPresent() {
+    void handle_shouldDispatchShortSourceOrderIdAndReason_whenOrderIdPresent() {
         handle("\"%s\"".formatted(ORDER_ID), "\"Late\"");
 
         var dispatched = capturedDispatch();
-        var expected = new OrderRejectedNotification(CLIENT_ID, ORDER_ID.toString(), "Late");
+        var expected = new OrderRejectedNotification(CLIENT_ID, SHORT_ORDER_ID, "Late");
         assertThat(dispatched.clientId()).isEqualTo(CLIENT_ID);
         assertThat(compose(dispatched)).isEqualTo(expected.compose(texts));
     }
@@ -56,7 +57,7 @@ class OrderRejectedHandlerTest {
     void handle_shouldDispatchWithoutReason_whenReasonAbsent() {
         handle("\"%s\"".formatted(ORDER_ID), "null");
 
-        var expected = new OrderRejectedNotification(CLIENT_ID, ORDER_ID.toString());
+        var expected = new OrderRejectedNotification(CLIENT_ID, SHORT_ORDER_ID);
         assertThat(compose(capturedDispatch())).isEqualTo(expected.compose(texts));
     }
 
@@ -69,14 +70,14 @@ class OrderRejectedHandlerTest {
     }
 
     @Test
-    void handle_shouldDispatchSourceOrderIdToKnownRecipient_whenOrderIdAbsent() {
+    void handle_shouldDispatchShortSourceOrderIdToKnownRecipient_whenOrderIdAbsent() {
         when(dispatcher.dispatchIfRecipientKnown(any())).thenReturn(true);
 
         handle("null", "\"Unknown product\"");
 
         var captor = ArgumentCaptor.forClass(Notification.class);
         verify(dispatcher).dispatchIfRecipientKnown(captor.capture());
-        var expected = new OrderRejectedNotification(CLIENT_ID, SOURCE_ORDER_ID, "Unknown product");
+        var expected = new OrderRejectedNotification(CLIENT_ID, SHORT_ORDER_ID, "Unknown product");
         assertThat(compose(captor.getValue())).isEqualTo(expected.compose(texts));
     }
 

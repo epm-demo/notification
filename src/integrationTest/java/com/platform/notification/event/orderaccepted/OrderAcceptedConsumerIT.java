@@ -18,18 +18,19 @@ class OrderAcceptedConsumerIT extends IntegrationTest {
     @Test
     void consume_shouldEmailOrderSummary_whenOrderAccepted() {
         var clientId = UUID.randomUUID().toString();
-        var orderId = UUID.randomUUID().toString();
+        var sourceOrderId = UUID.randomUUID().toString();
+        var shortId = sourceOrderId.substring(0, 8);
         var address = EventMessages.uniqueAddress(clientId);
         putEmailRecipient(clientId, address);
 
-        bus.publish("OrderAccepted", orderAccepted(orderId, clientId));
+        bus.publish("OrderAccepted", orderAccepted(sourceOrderId, clientId));
 
         var email = awaitEmailTo(address);
         assertThat(email.source()).isEqualTo(AwsFixture.SENDER_ADDRESS);
         assertThat(email.toAddresses()).containsExactly(address);
-        assertThat(email.subject()).isEqualTo("Order " + orderId + " accepted");
+        assertThat(email.subject()).isEqualTo("Order " + shortId + " accepted");
         assertThat(email.body()).isEqualTo(
-                "Your order " + orderId + " has been accepted.\nLines: 2\nTotal: 20550.00 KZT");
+                "Your order " + shortId + " has been accepted.\nLines: 2\nTotal: 20550.00");
     }
 
     @Test
@@ -47,12 +48,12 @@ class OrderAcceptedConsumerIT extends IntegrationTest {
         assertThat(awaitEmailTo(address).subject()).endsWith(" accepted");
     }
 
-    private static String orderAccepted(String orderId, String clientId) {
+    private static String orderAccepted(String sourceOrderId, String clientId) {
         return EventMessages.envelope("OrderAccepted", """
-                {"orderId":"%s","sourceOrderId":"SF-2026-000318","clientId":"%s","currency":"KZT","lines":[\
+                {"orderId":"e4f7c2a9-1b3d-4e6f-8a0c-5d9b2f7e1c34","sourceOrderId":"%s","clientId":"%s","lines":[\
                 {"productId":"3c8a1f52-7d4e-4b19-a6c2-8e0f5d3b7a91","unitName":"box","coefficient":"12",\
                 "quantity":"2","unitPrice":"10200.00"},\
                 {"productId":"3c8a1f52-7d4e-4b19-a6c2-8e0f5d3b7a91","unitName":"box","coefficient":"12",\
-                "quantity":"1.5","unitPrice":"100.00"}]}""".formatted(orderId, clientId));
+                "quantity":"1.5","unitPrice":"100.00"}]}""".formatted(sourceOrderId, clientId));
     }
 }

@@ -2,7 +2,9 @@
 
 Notification service: learns each client's email from `ClientChanged` events and emails the client when an order is accepted or rejected or a report is ready. It reads the SQS queue `notification`, keeps recipients in DynamoDB and sends through Amazon SES v2.
 
-Each client has exactly one recipient record, written by `ClientChanged` (today an email address). A notification goes to that record through the channel it names. Sending is not deduplicated: delivery is at-least-once, so a rare duplicate email is accepted.
+Each client has exactly one recipient record, written by `ClientChanged` (today an email address). A notification goes to that record through the channel it names. Emails show the storefront order id (`sourceOrderId`) in the short form the web app uses, its first 8 characters, for accepted and rejected orders alike.
+
+Delivery is at-least-once and sending is not deduplicated: there are no markers and no sent-log, so a redelivered event produces a second email. This is accepted.
 
 ## Build and test
 

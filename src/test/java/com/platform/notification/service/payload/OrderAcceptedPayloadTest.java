@@ -17,6 +17,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 class OrderAcceptedPayloadTest {
 
     private static final UUID ORDER_ID = UUID.fromString("e4f7c2a9-1b3d-4e6f-8a0c-5d9b2f7e1c34");
+    private static final String SOURCE_ORDER_ID = "a1b2c3d4-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
     private static final UUID CLIENT_ID = UUID.fromString("5d2b7e64-0c1f-4a8e-b3f9-7a6c2e9d1b40");
     private static final UUID PRODUCT_ID = UUID.fromString("3c8a1f52-7d4e-4b19-a6c2-8e0f5d3b7a91");
     private static final String VALID_LINE = """
@@ -25,14 +26,13 @@ class OrderAcceptedPayloadTest {
     private static final String VALID_PAYLOAD = """
             {
               "orderId": "%s",
-              "sourceOrderId": "SF-2026-000318",
+              "sourceOrderId": "%s",
               "clientId": "%s",
-              "currency": "KZT",
               "lines": [%s]
             }
-            """.formatted(ORDER_ID, CLIENT_ID, VALID_LINE);
+            """.formatted(ORDER_ID, SOURCE_ORDER_ID, CLIENT_ID, VALID_LINE);
     private static final OrderAcceptedPayload EXPECTED = new OrderAcceptedPayload(
-            ORDER_ID, CLIENT_ID, "KZT", List.of(new OrderLinePayload("2", "10.00")));
+            SOURCE_ORDER_ID, CLIENT_ID, List.of(new OrderLinePayload("2", "10.00")));
 
     @Test
     void read_shouldReturnPayload_whenPayloadMatchesContract() {
@@ -73,18 +73,22 @@ class OrderAcceptedPayloadTest {
                         .replace("\"" + PRODUCT_ID + "\"", "\"not-a-uuid\"")
                         .replace("\"box\"", "\"\"")
                         .replace("\"12\"", "\"twelve\"")),
-                Named.of("missing line fields and sourceOrderId", VALID_PAYLOAD
+                Named.of("missing line fields and orderId", VALID_PAYLOAD
                         .replace(VALID_LINE, """
                                 {"quantity": "2", "unitPrice": "10.00"}""")
-                        .replace("\"sourceOrderId\": \"SF-2026-000318\",", "")),
-                Named.of("malformed sourceOrderId", VALID_PAYLOAD
-                        .replace("\"SF-2026-000318\"", "{\"unexpected\": true}")));
+                        .replace("\"orderId\": \"" + ORDER_ID + "\",", "")),
+                Named.of("malformed orderId", VALID_PAYLOAD
+                        .replace("\"" + ORDER_ID + "\"", "{\"unexpected\": true}")),
+                Named.of("currency present", VALID_PAYLOAD
+                        .replace("\"lines\"", "\"currency\": \"KZT\", \"lines\"")));
     }
 
     private static Stream<Named<String>> invalidBodies() {
         return Stream.of(
                 Named.of("empty lines", VALID_PAYLOAD.replace(VALID_LINE, "")),
-                Named.of("currency not an ISO code", VALID_PAYLOAD.replace("\"KZT\"", "\"tenge\"")),
+                Named.of("sourceOrderId missing",
+                        VALID_PAYLOAD.replace("\"sourceOrderId\": \"" + SOURCE_ORDER_ID + "\",", "")),
+                Named.of("sourceOrderId blank", VALID_PAYLOAD.replace(SOURCE_ORDER_ID, " ")),
                 Named.of("negative quantity", VALID_PAYLOAD.replace("\"quantity\": \"2\"", "\"quantity\": \"-2\"")),
                 Named.of("unit price missing", VALID_PAYLOAD.replace(", \"unitPrice\": \"10.00\"", "")));
     }
