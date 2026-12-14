@@ -7,6 +7,6 @@ public final class ShortOrderId {
     private ShortOrderId() {}
 
     public static String of(String sourceOrderId) {
-        return sourceOrderId.substring(0, Math.min(LENGTH, sourceOrderId.length()));
+        return sourceOrderId.substring(Math.max(0, sourceOrderId.length() - LENGTH));
     }
 }

@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 class OrderRejectedConsumerIT extends IntegrationTest {
 
     private static final String SOURCE_ORDER_ID = UUID.randomUUID().toString();
-    private static final String SHORT_ORDER_ID = SOURCE_ORDER_ID.substring(0, 8);
+    private static final String SHORT_ORDER_ID = SOURCE_ORDER_ID.substring(SOURCE_ORDER_ID.length() - 8);
 
     @Test
     void consume_shouldEmailReason_whenReasonPresent() {

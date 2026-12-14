@@ -54,7 +54,7 @@ class OrderAcceptedHandlerTest {
 
         var captor = ArgumentCaptor.forClass(Notification.class);
         verify(dispatcher).dispatch(captor.capture());
-        var expected = new OrderAcceptedNotification(CLIENT_ID, "a1b2c3d4", 2, new BigDecimal("20550.00"));
+        var expected = new OrderAcceptedNotification(CLIENT_ID, "2a3b4c5d", 2, new BigDecimal("20550.00"));
         assertThat(captor.getValue().clientId()).isEqualTo(CLIENT_ID);
         assertThat(captor.getValue().compose(texts)).isEqualTo(expected.compose(texts));
     }

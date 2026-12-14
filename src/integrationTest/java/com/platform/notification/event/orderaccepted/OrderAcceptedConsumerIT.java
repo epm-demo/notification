@@ -19,7 +19,7 @@ class OrderAcceptedConsumerIT extends IntegrationTest {
     void consume_shouldEmailOrderSummary_whenOrderAccepted() {
         var clientId = UUID.randomUUID().toString();
         var sourceOrderId = UUID.randomUUID().toString();
-        var shortId = sourceOrderId.substring(0, 8);
+        var shortId = sourceOrderId.substring(sourceOrderId.length() - 8);
         var address = EventMessages.uniqueAddress(clientId);
         putEmailRecipient(clientId, address);
 
