@@ -1,12 +1,15 @@
 package com.platform.notification.event.reportready;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 
 import com.platform.notification.service.notification.Notification;
 import com.platform.notification.service.notification.NotificationDispatcher;
 import com.platform.notification.service.notification.NotificationTexts;
 import com.platform.notification.service.notification.ReportReadyNotification;
+import com.platform.notification.service.payload.EventReference;
 import com.platform.notification.support.NotificationFixtures;
 import com.platform.notification.support.PayloadReading;
 import java.time.Instant;
@@ -46,9 +49,16 @@ class ReportReadyHandlerTest {
         handler.handle(PayloadReading.envelope("ReportReady", PAYLOAD));
 
         var captor = ArgumentCaptor.forClass(Notification.class);
-        verify(dispatcher).dispatch(captor.capture());
+        verify(dispatcher).dispatch(captor.capture(), any());
         var expected = new ReportReadyNotification(CLIENT_ID, DOWNLOAD_URL, EXPIRES_AT);
         assertThat(captor.getValue().clientId()).isEqualTo(CLIENT_ID);
         assertThat(captor.getValue().compose(texts)).isEqualTo(expected.compose(texts));
+    }
+
+    @Test
+    void handle_shouldDispatchWithEnvelopeEventIdAndType_whenPayloadIsValid() {
+        handler.handle(PayloadReading.envelope("ReportReady", PAYLOAD));
+
+        verify(dispatcher).dispatch(any(), eq(new EventReference(PayloadReading.EVENT_ID, "ReportReady")));
     }
 }

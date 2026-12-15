@@ -11,7 +11,7 @@ import tools.jackson.databind.json.JsonMapper;
 public final class PayloadReading {
 
     private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
-    private static final UUID EVENT_ID = UUID.fromString("9b1d4f6a-2c3e-4a5b-8d7f-0e1a2b3c4d5e");
+    public static final UUID EVENT_ID = UUID.fromString("9b1d4f6a-2c3e-4a5b-8d7f-0e1a2b3c4d5e");
     private static final Instant OCCURRED_AT = Instant.parse("2026-01-01T10:00:00Z");
     private static final EventPayloadReader READER = new EventPayloadReader(
             JSON_MAPPER, Validation.buildDefaultValidatorFactory().getValidator());

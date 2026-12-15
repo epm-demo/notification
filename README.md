@@ -4,7 +4,7 @@ Notification service: learns each client's email from `ClientChanged` events and
 
 Each client has exactly one recipient record, written by `ClientChanged` (today an email address). A notification goes to that record through the channel it names. Emails show the storefront order id (`sourceOrderId`) in the short form the web app uses, its last 8 characters, for accepted and rejected orders alike.
 
-Delivery is at-least-once and sending is not deduplicated: there are no markers and no sent-log, so a redelivered event produces a second email. This is accepted.
+Delivery is at-least-once. Before an email is sent the event id is recorded in the DynamoDB table as an inbox item (`clientId = event#<eventId>`, `channel = INBOX`, TTL attribute `expiresAt`), so a redelivered event sends no second email. If the send fails the item is removed and the message is redelivered. A crash between the record and the send loses that email. `notification.inbox.ttl` (default `P14D`) must outlast the queue retention and dead-letter redrive window, and TTL must be enabled on the table for attribute `expiresAt`.
 
 ## Build and test
 

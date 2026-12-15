@@ -5,6 +5,7 @@ import static com.platform.notification.support.EmailFixtures.MAX_ATTEMPTS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -15,8 +16,10 @@ import com.platform.notification.config.email.EmailResilienceConfig;
 import com.platform.notification.entities.recipient.Channel;
 import com.platform.notification.entities.recipient.Recipient;
 import com.platform.notification.service.notification.NotificationMessage;
+import com.platform.notification.service.payload.EventReference;
 import com.platform.notification.support.EmailFixtures;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import java.util.List;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -30,17 +33,21 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.services.sesv2.SesV2Client;
 import software.amazon.awssdk.services.sesv2.model.SendEmailRequest;
 import software.amazon.awssdk.services.sesv2.model.SendEmailResponse;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 class SesEmailChannelTest {
 
     private static final UUID CLIENT_ID = UUID.fromString("5d2b7e64-0c1f-4a8e-b3f9-7a6c2e9d1b40");
     private static final Recipient RECIPIENT = new Recipient(CLIENT_ID, Channel.EMAIL, ADDRESS, "Acme");
     private static final NotificationMessage MESSAGE = new NotificationMessage("Subject line", "Body text");
+    private static final UUID EVENT_ID = UUID.fromString("8c4e2a1f-6b3d-4f5e-9a7c-1d2e3f4a5b6c");
+    private static final EventReference EVENT = new EventReference(EVENT_ID, "OrderAccepted");
     private static final SendEmailResponse SENT = SendEmailResponse.builder().messageId("message-1").build();
     private static final int MINIMUM_CALLS_BELOW_MAX_ATTEMPTS = MAX_ATTEMPTS - 1;
 
@@ -60,7 +67,7 @@ class SesEmailChannelTest {
     void send_shouldSendSimpleEmailFromConfiguredSender_whenCalled() {
         when(sesClient.sendEmail(any(SendEmailRequest.class))).thenReturn(SENT);
 
-        channel.send(RECIPIENT, MESSAGE);
+        channel.send(RECIPIENT, MESSAGE, EVENT);
 
         var captor = ArgumentCaptor.forClass(SendEmailRequest.class);
         verify(sesClient).sendEmail(captor.capture());
@@ -81,9 +88,49 @@ class SesEmailChannelTest {
                 .thenThrow(EmailFixtures.throttled("request-1"))
                 .thenReturn(SENT);
 
-        channel.send(RECIPIENT, MESSAGE);
+        channel.send(RECIPIENT, MESSAGE, EVENT);
 
         verify(sesClient, times(2)).sendEmail(any(SendEmailRequest.class));
+    }
+
+    @Test
+    void send_shouldLogNumberedAttemptWithEventId_whenEachSesCallIsRetried(CapturedOutput output) {
+        when(sesClient.sendEmail(any(SendEmailRequest.class)))
+                .thenThrow(EmailFixtures.throttled("request-1"))
+                .thenThrow(EmailFixtures.serverError("request-2"))
+                .thenReturn(SENT);
+
+        channel.send(RECIPIENT, MESSAGE, EVENT);
+
+        assertThat(attemptLines(output))
+                .hasSize(MAX_ATTEMPTS)
+                .allSatisfy(line -> assertThat(line).contains(EVENT_ID.toString()).contains("OrderAccepted"))
+                .satisfiesExactly(
+                        line -> assertThat(line).contains("attempt=\"1\""),
+                        line -> assertThat(line).contains("attempt=\"2\""),
+                        line -> assertThat(line).contains("attempt=\"3\""));
+    }
+
+    @Test
+    void send_shouldRestartAttemptCount_whenNextMessageIsSent(CapturedOutput output) {
+        when(sesClient.sendEmail(any(SendEmailRequest.class))).thenReturn(SENT);
+
+        channel.send(RECIPIENT, MESSAGE, EVENT);
+        channel.send(RECIPIENT, MESSAGE, EVENT);
+
+        assertThat(attemptLines(output)).hasSize(2)
+                .allSatisfy(line -> assertThat(line).contains("attempt=\"1\""));
+    }
+
+    @Test
+    void send_shouldLogAttemptWithoutAddress_whenSending(CapturedOutput output) {
+        when(sesClient.sendEmail(any(SendEmailRequest.class))).thenReturn(SENT);
+
+        channel.send(RECIPIENT, MESSAGE, EVENT);
+
+        assertThat(attemptLines(output)).singleElement(STRING)
+                .contains(CLIENT_ID.toString())
+                .doesNotContain(ADDRESS);
     }
 
     @ParameterizedTest
@@ -92,7 +139,7 @@ class SesEmailChannelTest {
             RuntimeException failure, Class<? extends RuntimeException> expectedFailure) {
         when(sesClient.sendEmail(any(SendEmailRequest.class))).thenThrow(failure);
 
-        assertThatThrownBy(() -> channel.send(RECIPIENT, MESSAGE)).isInstanceOf(expectedFailure);
+        assertThatThrownBy(() -> channel.send(RECIPIENT, MESSAGE, EVENT)).isInstanceOf(expectedFailure);
 
         verify(sesClient, times(MAX_ATTEMPTS)).sendEmail(any(SendEmailRequest.class));
     }
@@ -101,7 +148,7 @@ class SesEmailChannelTest {
     void send_shouldFailAfterOneCallWithoutExposingAddress_whenSesRejectsPermanently() {
         when(sesClient.sendEmail(any(SendEmailRequest.class))).thenThrow(EmailFixtures.rejected("request-1"));
 
-        assertThatThrownBy(() -> channel.send(RECIPIENT, MESSAGE))
+        assertThatThrownBy(() -> channel.send(RECIPIENT, MESSAGE, EVENT))
                 .isInstanceOf(EmailSendFailedException.class)
                 .hasMessageContaining("MessageRejectedException")
                 .hasMessageContaining("400")
@@ -117,9 +164,9 @@ class SesEmailChannelTest {
     void send_shouldStillCallSes_whenPermanentFailuresFillTheWindow() {
         when(sesClient.sendEmail(any(SendEmailRequest.class))).thenThrow(EmailFixtures.rejected("request-1"));
         IntStream.range(0, EmailFixtures.SLIDING_WINDOW)
-                .forEach(attempt -> catchThrowable(() -> channel.send(RECIPIENT, MESSAGE)));
+                .forEach(attempt -> catchThrowable(() -> channel.send(RECIPIENT, MESSAGE, EVENT)));
 
-        assertThatThrownBy(() -> channel.send(RECIPIENT, MESSAGE)).isInstanceOf(EmailSendFailedException.class);
+        assertThatThrownBy(() -> channel.send(RECIPIENT, MESSAGE, EVENT)).isInstanceOf(EmailSendFailedException.class);
 
         verify(sesClient, times(EmailFixtures.SLIDING_WINDOW + 1)).sendEmail(any(SendEmailRequest.class));
     }
@@ -129,7 +176,7 @@ class SesEmailChannelTest {
         when(sesClient.sendEmail(any(SendEmailRequest.class))).thenThrow(EmailFixtures.serverError("request-1"));
         var fastOpeningChannel = channelWith(EmailFixtures.properties("", MINIMUM_CALLS_BELOW_MAX_ATTEMPTS));
 
-        assertThatThrownBy(() -> fastOpeningChannel.send(RECIPIENT, MESSAGE))
+        assertThatThrownBy(() -> fastOpeningChannel.send(RECIPIENT, MESSAGE, EVENT))
                 .isInstanceOf(CallNotPermittedException.class);
 
         verify(sesClient, times(MINIMUM_CALLS_BELOW_MAX_ATTEMPTS)).sendEmail(any(SendEmailRequest.class));
@@ -139,9 +186,9 @@ class SesEmailChannelTest {
     void send_shouldFailWithoutCallingSes_whenCircuitIsOpen() {
         when(sesClient.sendEmail(any(SendEmailRequest.class))).thenThrow(EmailFixtures.serverError("request-1"));
         var fastOpeningChannel = channelWith(EmailFixtures.properties("", MINIMUM_CALLS_BELOW_MAX_ATTEMPTS));
-        catchThrowable(() -> fastOpeningChannel.send(RECIPIENT, MESSAGE));
+        catchThrowable(() -> fastOpeningChannel.send(RECIPIENT, MESSAGE, EVENT));
 
-        assertThatThrownBy(() -> fastOpeningChannel.send(RECIPIENT, MESSAGE))
+        assertThatThrownBy(() -> fastOpeningChannel.send(RECIPIENT, MESSAGE, EVENT))
                 .isInstanceOf(CallNotPermittedException.class);
 
         verify(sesClient, times(MINIMUM_CALLS_BELOW_MAX_ATTEMPTS)).sendEmail(any(SendEmailRequest.class));
@@ -159,5 +206,9 @@ class SesEmailChannelTest {
     private SesEmailChannel channelWith(EmailProperties properties) {
         return new SesEmailChannel(sesClient, properties, resilience.emailRetry(properties),
                 resilience.emailCircuitBreaker(properties));
+    }
+
+    private static List<String> attemptLines(CapturedOutput output) {
+        return output.getAll().lines().filter(line -> line.contains("EMAIL_SEND_ATTEMPT")).toList();
     }
 }

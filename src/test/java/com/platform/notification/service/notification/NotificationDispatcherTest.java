@@ -2,18 +2,25 @@ package com.platform.notification.service.notification;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.platform.notification.entities.recipient.Channel;
 import com.platform.notification.entities.recipient.Recipient;
+import com.platform.notification.repositories.InboxRepository;
 import com.platform.notification.repositories.RecipientRepository;
 import com.platform.notification.service.channel.ChannelRegistry;
 import com.platform.notification.service.channel.NotificationChannel;
 import com.platform.notification.service.exceptions.RecipientNotFoundException;
+import com.platform.notification.service.payload.EventReference;
 import com.platform.notification.support.NotificationFixtures;
 import java.util.Optional;
 import java.util.UUID;
@@ -31,12 +38,17 @@ class NotificationDispatcherTest {
     private static final UUID CLIENT_ID = UUID.fromString("5d2b7e64-0c1f-4a8e-b3f9-7a6c2e9d1b40");
     private static final String ADDRESS = "jane.doe@example.com";
     private static final Recipient RECIPIENT = new Recipient(CLIENT_ID, Channel.EMAIL, ADDRESS, "Acme");
+    private static final UUID EVENT_ID = UUID.fromString("8c4e2a1f-6b3d-4f5e-9a7c-1d2e3f4a5b6c");
+    private static final EventReference EVENT = new EventReference(EVENT_ID, "OrderRejected");
 
     private final NotificationTexts texts = NotificationFixtures.englishTexts();
     private final Notification notification = new OrderRejectedNotification(CLIENT_ID, "SF-1", "Out of season");
 
     @Mock
     private RecipientRepository recipientRepository;
+
+    @Mock
+    private InboxRepository inboxRepository;
 
     @Mock
     private ChannelRegistry channelRegistry;
@@ -48,23 +60,24 @@ class NotificationDispatcherTest {
 
     @BeforeEach
     void setUp() {
-        dispatcher = new NotificationDispatcher(recipientRepository, channelRegistry, texts);
+        dispatcher = new NotificationDispatcher(recipientRepository, inboxRepository, channelRegistry, texts);
+        lenient().when(inboxRepository.recordIfAbsent(any(), any())).thenReturn(true);
     }
 
     @Test
     void dispatch_shouldSendThroughRecipientChannel_whenRecipientExists() {
         givenRecipientKnown();
 
-        dispatcher.dispatch(notification);
+        dispatcher.dispatch(notification, EVENT);
 
-        verify(emailChannel).send(RECIPIENT, expectedMessage());
+        verify(emailChannel).send(RECIPIENT, expectedMessage(), EVENT);
     }
 
     @Test
     void dispatch_shouldThrowRecipientNotFoundWithClientId_whenClientIsUnknown() {
         givenRecipientUnknown();
 
-        assertThatThrownBy(() -> dispatcher.dispatch(notification))
+        assertThatThrownBy(() -> dispatcher.dispatch(notification, EVENT))
                 .isInstanceOfSatisfying(RecipientNotFoundException.class,
                         failure -> assertThat(failure.clientId()).isEqualTo(CLIENT_ID))
                 .hasMessageContaining(CLIENT_ID.toString());
@@ -74,7 +87,8 @@ class NotificationDispatcherTest {
     void dispatch_shouldSendNothing_whenRecipientMissing() {
         givenRecipientUnknown();
 
-        assertThatThrownBy(() -> dispatcher.dispatch(notification)).isInstanceOf(RecipientNotFoundException.class);
+        assertThatThrownBy(() -> dispatcher.dispatch(notification, EVENT))
+                .isInstanceOf(RecipientNotFoundException.class);
 
         verifyNoInteractions(channelRegistry, emailChannel);
     }
@@ -83,16 +97,16 @@ class NotificationDispatcherTest {
     void dispatch_shouldPropagateFailure_whenChannelFails() {
         givenRecipientKnown();
         var failure = new IllegalStateException("channel unavailable");
-        doThrow(failure).when(emailChannel).send(any(), any());
+        doThrow(failure).when(emailChannel).send(any(), any(), any());
 
-        assertThatThrownBy(() -> dispatcher.dispatch(notification)).isSameAs(failure);
+        assertThatThrownBy(() -> dispatcher.dispatch(notification, EVENT)).isSameAs(failure);
     }
 
     @Test
     void dispatch_shouldLogSentWithoutAddress_whenSent(CapturedOutput output) {
         givenRecipientKnown();
 
-        dispatcher.dispatch(notification);
+        dispatcher.dispatch(notification, EVENT);
 
         assertThat(output.getAll())
                 .contains("NOTIFICATION_SENT")
@@ -104,17 +118,17 @@ class NotificationDispatcherTest {
     void dispatchIfRecipientKnown_shouldSendAndReturnTrue_whenRecipientExists() {
         givenRecipientKnown();
 
-        var dispatched = dispatcher.dispatchIfRecipientKnown(notification);
+        var dispatched = dispatcher.dispatchIfRecipientKnown(notification, EVENT);
 
         assertThat(dispatched).isTrue();
-        verify(emailChannel).send(RECIPIENT, expectedMessage());
+        verify(emailChannel).send(RECIPIENT, expectedMessage(), EVENT);
     }
 
     @Test
     void dispatchIfRecipientKnown_shouldSendNothingAndReturnFalse_whenRecipientMissing() {
         givenRecipientUnknown();
 
-        var dispatched = dispatcher.dispatchIfRecipientKnown(notification);
+        var dispatched = dispatcher.dispatchIfRecipientKnown(notification, EVENT);
 
         assertThat(dispatched).isFalse();
         verifyNoInteractions(channelRegistry, emailChannel);
@@ -124,15 +138,169 @@ class NotificationDispatcherTest {
     void dispatchIfRecipientKnown_shouldPropagateFailure_whenChannelFails() {
         givenRecipientKnown();
         var failure = new IllegalStateException("channel unavailable");
-        doThrow(failure).when(emailChannel).send(any(), any());
+        doThrow(failure).when(emailChannel).send(any(), any(), any());
 
-        assertThatThrownBy(() -> dispatcher.dispatchIfRecipientKnown(notification)).isSameAs(failure);
+        assertThatThrownBy(() -> dispatcher.dispatchIfRecipientKnown(notification, EVENT)).isSameAs(failure);
+    }
+
+    @Test
+    void dispatch_shouldRecordEventBeforeSending_whenRecipientExists() {
+        givenRecipientKnown();
+
+        dispatcher.dispatch(notification, EVENT);
+
+        var order = inOrder(inboxRepository, emailChannel);
+        order.verify(inboxRepository).recordIfAbsent(EVENT_ID, "OrderRejected");
+        order.verify(emailChannel).send(RECIPIENT, expectedMessage(), EVENT);
+    }
+
+    @Test
+    void dispatch_shouldSkipSend_whenEventAlreadyRecorded() {
+        givenRecipientKnownAndEventDuplicate();
+
+        dispatcher.dispatch(notification, EVENT);
+
+        verifyNoInteractions(channelRegistry, emailChannel);
+    }
+
+    @Test
+    void dispatch_shouldLogDuplicateWithEventIdAndType_whenEventAlreadyRecorded(CapturedOutput output) {
+        givenRecipientKnownAndEventDuplicate();
+
+        dispatcher.dispatch(notification, EVENT);
+
+        assertThat(output.getAll())
+                .contains("EVENT_DUPLICATE_SKIPPED")
+                .contains(EVENT_ID.toString())
+                .contains("OrderRejected")
+                .doesNotContain("NOTIFICATION_SENT");
+    }
+
+    @Test
+    void dispatch_shouldNotRecordEvent_whenRecipientMissing() {
+        givenRecipientUnknown();
+
+        assertThatThrownBy(() -> dispatcher.dispatch(notification, EVENT))
+                .isInstanceOf(RecipientNotFoundException.class);
+
+        verifyNoInteractions(inboxRepository);
+    }
+
+    @Test
+    void dispatch_shouldKeepEventRecord_whenSendSucceeds() {
+        givenRecipientKnown();
+
+        dispatcher.dispatch(notification, EVENT);
+
+        verify(inboxRepository, never()).forget(any());
+    }
+
+    @Test
+    void dispatch_shouldForgetEventAndRethrow_whenSendFails() {
+        givenRecipientKnown();
+        var failure = new IllegalStateException("channel unavailable");
+        doThrow(failure).when(emailChannel).send(any(), any(), any());
+
+        assertThatThrownBy(() -> dispatcher.dispatch(notification, EVENT)).isSameAs(failure);
+
+        verify(inboxRepository).forget(EVENT_ID);
+    }
+
+    @Test
+    void dispatch_shouldRethrowSendFailureWithForgetFailureSuppressed_whenForgetFails() {
+        var failures = givenSendAndForgetFail();
+
+        assertThatThrownBy(() -> dispatcher.dispatch(notification, EVENT))
+                .isSameAs(failures.send())
+                .hasSuppressedException(failures.forget());
+    }
+
+    @Test
+    void dispatch_shouldForgetEventAndRethrowSameError_whenChannelThrowsError() {
+        givenRecipientKnown();
+        var failure = new AssertionError("channel crashed");
+        doThrow(failure).when(emailChannel).send(any(), any(), any());
+
+        assertThatThrownBy(() -> dispatcher.dispatch(notification, EVENT)).isSameAs(failure);
+
+        verify(inboxRepository).forget(EVENT_ID);
+    }
+
+    @Test
+    void dispatch_shouldRethrowErrorWithForgetFailureSuppressed_whenChannelThrowsErrorAndForgetFails() {
+        givenRecipientKnown();
+        var failure = new AssertionError("channel crashed");
+        var forgetFailure = new IllegalStateException("table unavailable");
+        doThrow(failure).when(emailChannel).send(any(), any(), any());
+        doThrow(forgetFailure).when(inboxRepository).forget(EVENT_ID);
+
+        assertThatThrownBy(() -> dispatcher.dispatch(notification, EVENT))
+                .isSameAs(failure)
+                .hasSuppressedException(forgetFailure);
+    }
+
+    @Test
+    void dispatch_shouldLogInboxForgetFailedWithEventId_whenForgetFails(CapturedOutput output) {
+        givenSendAndForgetFail();
+
+        catchThrowable(() -> dispatcher.dispatch(notification, EVENT));
+
+        assertThat(output.getAll())
+                .contains("INBOX_FORGET_FAILED")
+                .contains(EVENT_ID.toString())
+                .contains("table unavailable");
+    }
+
+    @Test
+    void dispatch_shouldLogSentWithEventId_whenSent(CapturedOutput output) {
+        givenRecipientKnown();
+
+        dispatcher.dispatch(notification, EVENT);
+
+        assertThat(output.getAll().lines().filter(line -> line.contains("NOTIFICATION_SENT")))
+                .singleElement(STRING)
+                .contains(EVENT_ID.toString());
+    }
+
+    @Test
+    void dispatchIfRecipientKnown_shouldNotRecordEvent_whenRecipientMissing() {
+        givenRecipientUnknown();
+
+        dispatcher.dispatchIfRecipientKnown(notification, EVENT);
+
+        verifyNoInteractions(inboxRepository);
+    }
+
+    @Test
+    void dispatchIfRecipientKnown_shouldReturnTrueWithoutSending_whenEventAlreadyRecorded() {
+        givenRecipientKnownAndEventDuplicate();
+
+        var dispatched = dispatcher.dispatchIfRecipientKnown(notification, EVENT);
+
+        assertThat(dispatched).isTrue();
+        verifyNoInteractions(emailChannel);
     }
 
     private void givenRecipientKnown() {
         when(recipientRepository.findByClientId(CLIENT_ID)).thenReturn(Optional.of(RECIPIENT));
         when(channelRegistry.channelFor(Channel.EMAIL)).thenReturn(emailChannel);
     }
+
+    private void givenRecipientKnownAndEventDuplicate() {
+        when(recipientRepository.findByClientId(CLIENT_ID)).thenReturn(Optional.of(RECIPIENT));
+        when(inboxRepository.recordIfAbsent(EVENT_ID, "OrderRejected")).thenReturn(false);
+    }
+
+    private Failures givenSendAndForgetFail() {
+        givenRecipientKnown();
+        var failures = new Failures(new IllegalStateException("channel unavailable"),
+                new IllegalStateException("table unavailable"));
+        doThrow(failures.send()).when(emailChannel).send(any(), any(), any());
+        doThrow(failures.forget()).when(inboxRepository).forget(EVENT_ID);
+        return failures;
+    }
+
+    private record Failures(RuntimeException send, RuntimeException forget) {}
 
     private void givenRecipientUnknown() {
         when(recipientRepository.findByClientId(CLIENT_ID)).thenReturn(Optional.empty());

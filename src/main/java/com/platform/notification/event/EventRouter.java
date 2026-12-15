@@ -48,6 +48,9 @@ public class EventRouter {
     }
 
     private static void requireSupported(EventEnvelope<JsonNode> envelope) {
+        if (envelope.eventId() == null) {
+            throw new UnprocessableEventException("Event %s has no eventId".formatted(envelope.eventType()));
+        }
         if (envelope.version() != SUPPORTED_VERSION) {
             throw new UnprocessableEventException(
                     "Unsupported version %d of event %s".formatted(envelope.version(), envelope.eventType()));

@@ -2,9 +2,11 @@ package com.platform.notification.service.notification;
 
 import com.platform.notification.entities.recipient.Recipient;
 import com.platform.notification.logging.LogEvent;
+import com.platform.notification.repositories.InboxRepository;
 import com.platform.notification.repositories.RecipientRepository;
 import com.platform.notification.service.channel.ChannelRegistry;
 import com.platform.notification.service.exceptions.RecipientNotFoundException;
+import com.platform.notification.service.payload.EventReference;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -16,17 +18,22 @@ import org.springframework.stereotype.Service;
 public class NotificationDispatcher {
 
     private final RecipientRepository recipientRepository;
+    private final InboxRepository inboxRepository;
     private final ChannelRegistry channelRegistry;
     private final NotificationTexts texts;
 
-    public void dispatch(Notification notification) {
+    public void dispatch(Notification notification, EventReference event) {
         var recipient = findRecipient(notification.clientId());
-        send(notification, recipient, notification.compose(texts));
+        if (inboxRepository.recordIfAbsent(event.eventId(), event.eventType())) {
+            sendOrForget(notification, recipient, event);
+        } else {
+            logDuplicate(event);
+        }
     }
 
-    public boolean dispatchIfRecipientKnown(Notification notification) {
+    public boolean dispatchIfRecipientKnown(Notification notification, EventReference event) {
         try {
-            dispatch(notification);
+            dispatch(notification, event);
             return true;
         } catch (RecipientNotFoundException e) {
             return false;
@@ -37,13 +44,46 @@ public class NotificationDispatcher {
         return recipientRepository.findByClientId(clientId).orElseThrow(() -> new RecipientNotFoundException(clientId));
     }
 
-    private void send(Notification notification, Recipient recipient, NotificationMessage message) {
-        channelRegistry.channelFor(recipient.channel()).send(recipient, message);
+    private void sendOrForget(Notification notification, Recipient recipient, EventReference event) {
+        try {
+            send(notification, recipient, event);
+        } catch (RuntimeException | Error e) {
+            forgetAfterFailure(event, e);
+            throw e;
+        }
+    }
+
+    private void forgetAfterFailure(EventReference event, Throwable failure) {
+        try {
+            inboxRepository.forget(event.eventId());
+        } catch (RuntimeException forgetFailure) {
+            log.atError()
+                    .addKeyValue("event", LogEvent.INBOX_FORGET_FAILED)
+                    .addKeyValue("eventId", event.eventId())
+                    .addKeyValue("eventType", event.eventType())
+                    .setCause(forgetFailure)
+                    .log("Inbox record could not be removed after a failed send");
+            failure.addSuppressed(forgetFailure);
+        }
+    }
+
+    private void send(Notification notification, Recipient recipient, EventReference event) {
+        var message = notification.compose(texts);
+        channelRegistry.channelFor(recipient.channel()).send(recipient, message, event);
         log.atInfo()
                 .addKeyValue("event", LogEvent.NOTIFICATION_SENT)
+                .addKeyValue("eventId", event.eventId())
                 .addKeyValue("kind", notification.kind())
                 .addKeyValue("clientId", notification.clientId())
                 .addKeyValue("channel", recipient.channel())
                 .log("Notification sent");
+    }
+
+    private static void logDuplicate(EventReference event) {
+        log.atInfo()
+                .addKeyValue("event", LogEvent.EVENT_DUPLICATE_SKIPPED)
+                .addKeyValue("eventId", event.eventId())
+                .addKeyValue("eventType", event.eventType())
+                .log("Event was already handled, no notification sent");
     }
 }

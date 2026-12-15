@@ -3,6 +3,7 @@ package com.platform.notification.support;
 import java.net.URI;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
@@ -22,6 +23,8 @@ public final class AwsFixture {
     private static final String CHANNEL = "channel";
     private static final String ADDRESS = "address";
     private static final String NAME = "name";
+    private static final String INBOX_KEY_PREFIX = "event#";
+    private static final String INBOX_CHANNEL = "INBOX";
 
     private static final AwsFixture INSTANCE = new AwsFixture();
 
@@ -74,6 +77,14 @@ public final class AwsFixture {
         var item = response.item();
         return Optional.of(new Recipient(
                 item.get(CLIENT_ID).s(), item.get(CHANNEL).s(), item.get(ADDRESS).s(), item.get(NAME).s()));
+    }
+
+    public Optional<Map<String, AttributeValue>> findInboxItem(UUID eventId) {
+        var response = dynamoDbClient.getItem(request -> request
+                .tableName(TABLE_NAME)
+                .consistentRead(true)
+                .key(Map.of(CLIENT_ID, string(INBOX_KEY_PREFIX + eventId), CHANNEL, string(INBOX_CHANNEL))));
+        return response.hasItem() ? Optional.of(response.item()) : Optional.empty();
     }
 
     private void createTable() {

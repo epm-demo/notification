@@ -1,12 +1,15 @@
 package com.platform.notification.event.orderaccepted;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 
 import com.platform.notification.service.notification.Notification;
 import com.platform.notification.service.notification.NotificationDispatcher;
 import com.platform.notification.service.notification.NotificationTexts;
 import com.platform.notification.service.notification.OrderAcceptedNotification;
+import com.platform.notification.service.payload.EventReference;
 import com.platform.notification.support.NotificationFixtures;
 import com.platform.notification.support.PayloadReading;
 import java.math.BigDecimal;
@@ -53,9 +56,16 @@ class OrderAcceptedHandlerTest {
         handler.handle(PayloadReading.envelope("OrderAccepted", PAYLOAD));
 
         var captor = ArgumentCaptor.forClass(Notification.class);
-        verify(dispatcher).dispatch(captor.capture());
+        verify(dispatcher).dispatch(captor.capture(), any());
         var expected = new OrderAcceptedNotification(CLIENT_ID, "2a3b4c5d", 2, new BigDecimal("20550.00"));
         assertThat(captor.getValue().clientId()).isEqualTo(CLIENT_ID);
         assertThat(captor.getValue().compose(texts)).isEqualTo(expected.compose(texts));
+    }
+
+    @Test
+    void handle_shouldDispatchWithEnvelopeEventIdAndType_whenPayloadIsValid() {
+        handler.handle(PayloadReading.envelope("OrderAccepted", PAYLOAD));
+
+        verify(dispatcher).dispatch(any(), eq(new EventReference(PayloadReading.EVENT_ID, "OrderAccepted")));
     }
 }
