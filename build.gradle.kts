@@ -30,6 +30,7 @@ dependencyManagement {
 dependencies {
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
+    implementation("org.springframework.boot:spring-boot-starter-opentelemetry")
     implementation("org.springframework.boot:spring-boot-starter-validation")
     implementation("io.awspring.cloud:spring-cloud-aws-starter-sqs")
     implementation("io.awspring.cloud:spring-cloud-aws-starter-dynamodb")
@@ -66,6 +67,7 @@ testing {
                 implementation("org.springframework.boot:spring-boot-starter-webmvc-test")
                 implementation("org.testcontainers:testcontainers")
                 implementation("org.awaitility:awaitility")
+                implementation("org.springframework.boot:spring-boot-micrometer-tracing-test")
                 implementation("software.amazon.awssdk:sns")
             }
             targets {
