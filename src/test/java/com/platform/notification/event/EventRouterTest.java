@@ -30,6 +30,8 @@ class EventRouterTest {
     private static final String KNOWN_TYPE = "ClientChanged";
     private static final UUID EVENT_ID = UUID.fromString("9b1d4f6a-2c3e-4a5b-8d7f-0e1a2b3c4d5e");
     private static final String MALFORMED_JSON = "{\"eventId\": ";
+    private static final String WITHOUT_EVENT_ID = """
+            {"eventType":"%s","version":1,"occurredAt":"2026-01-01T10:00:00Z","payload":{}}""".formatted(KNOWN_TYPE);
 
     @Mock
     private EventHandler handler;
@@ -71,6 +73,13 @@ class EventRouterTest {
                 .hasCauseInstanceOf(JacksonException.class);
     }
 
+    @Test
+    void route_shouldExplainMissingEventId_whenEnvelopeHasNoEventId() {
+        assertThatThrownBy(() -> router.route(WITHOUT_EVENT_ID))
+                .isInstanceOf(UnprocessableEventException.class)
+                .hasMessage("Event ClientChanged has no eventId");
+    }
+
     private static Stream<Named<String>> unprocessableBodies() {
         return Stream.of(
                 Named.of("not JSON", MALFORMED_JSON),
@@ -79,7 +88,10 @@ class EventRouterTest {
                 Named.of("unsupported version", envelope(KNOWN_TYPE, 2, "{}")),
                 Named.of("payload missing", """
                         {"eventId":"%s","eventType":"%s","version":1}""".formatted(EVENT_ID, KNOWN_TYPE)),
-                Named.of("null payload", envelope(KNOWN_TYPE, 1, "null")));
+                Named.of("null payload", envelope(KNOWN_TYPE, 1, "null")),
+                Named.of("eventId missing", WITHOUT_EVENT_ID),
+                Named.of("eventId null", """
+                        {"eventId":null,"eventType":"%s","version":1,"payload":{}}""".formatted(KNOWN_TYPE)));
     }
 
     private static String envelope(String eventType, int version, String payload) {

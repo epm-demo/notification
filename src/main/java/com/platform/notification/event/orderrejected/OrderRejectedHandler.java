@@ -7,6 +7,7 @@ import com.platform.notification.service.notification.NotificationDispatcher;
 import com.platform.notification.service.notification.OrderRejectedNotification;
 import com.platform.notification.service.notification.ShortOrderId;
 import com.platform.notification.service.payload.EventEnvelope;
+import com.platform.notification.service.payload.EventReference;
 import com.platform.notification.service.payload.OrderRejectedPayload;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -32,9 +33,10 @@ public class OrderRejectedHandler implements EventHandler {
     public void handle(EventEnvelope<JsonNode> envelope) {
         var order = payloadReader.read(envelope.payload(), OrderRejectedPayload.class);
         var notification = toNotification(order);
+        var event = EventReference.of(envelope);
         if (order.orderId().isPresent()) {
-            dispatcher.dispatch(notification);
-        } else if (!dispatcher.dispatchIfRecipientKnown(notification)) {
+            dispatcher.dispatch(notification, event);
+        } else if (!dispatcher.dispatchIfRecipientKnown(notification, event)) {
             logSkipped(order);
         }
     }

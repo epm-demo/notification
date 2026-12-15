@@ -3,18 +3,23 @@ package com.platform.notification.channel.email;
 import com.platform.notification.config.email.EmailProperties;
 import com.platform.notification.entities.recipient.Channel;
 import com.platform.notification.entities.recipient.Recipient;
+import com.platform.notification.logging.LogEvent;
 import com.platform.notification.service.channel.NotificationChannel;
 import com.platform.notification.service.notification.NotificationMessage;
+import com.platform.notification.service.payload.EventReference;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.retry.Retry;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicInteger;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.services.sesv2.SesV2Client;
 import software.amazon.awssdk.services.sesv2.model.Content;
 import software.amazon.awssdk.services.sesv2.model.SendEmailRequest;
 import software.amazon.awssdk.services.sesv2.model.SesV2Exception;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class SesEmailChannel implements NotificationChannel {
@@ -30,15 +35,30 @@ public class SesEmailChannel implements NotificationChannel {
     }
 
     @Override
-    public void send(Recipient recipient, NotificationMessage message) {
+    public void send(Recipient recipient, NotificationMessage message, EventReference event) {
         var request = toRequest(recipient, message);
+        var attempts = new AtomicInteger();
         Runnable guardedSend = Retry.decorateRunnable(emailRetry,
-                CircuitBreaker.decorateRunnable(emailCircuitBreaker, () -> sesClient.sendEmail(request)));
+                CircuitBreaker.decorateRunnable(emailCircuitBreaker, () -> {
+                    logAttempt(recipient, event, attempts.incrementAndGet());
+                    sesClient.sendEmail(request);
+                }));
         try {
             guardedSend.run();
         } catch (SesV2Exception e) {
             throw new EmailSendFailedException(recipient.clientId(), e);
         }
+    }
+
+    private void logAttempt(Recipient recipient, EventReference event, int attempt) {
+        log.atInfo()
+                .addKeyValue("event", LogEvent.EMAIL_SEND_ATTEMPT)
+                .addKeyValue("eventId", event.eventId())
+                .addKeyValue("eventType", event.eventType())
+                .addKeyValue("clientId", recipient.clientId())
+                .addKeyValue("channel", channel())
+                .addKeyValue("attempt", attempt)
+                .log("Sending email");
     }
 
     private SendEmailRequest toRequest(Recipient recipient, NotificationMessage message) {

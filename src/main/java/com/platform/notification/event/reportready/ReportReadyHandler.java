@@ -5,6 +5,7 @@ import com.platform.notification.event.EventPayloadReader;
 import com.platform.notification.service.notification.NotificationDispatcher;
 import com.platform.notification.service.notification.ReportReadyNotification;
 import com.platform.notification.service.payload.EventEnvelope;
+import com.platform.notification.service.payload.EventReference;
 import com.platform.notification.service.payload.ReportReadyPayload;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -27,6 +28,8 @@ public class ReportReadyHandler implements EventHandler {
     @Override
     public void handle(EventEnvelope<JsonNode> envelope) {
         var report = payloadReader.read(envelope.payload(), ReportReadyPayload.class);
-        dispatcher.dispatch(new ReportReadyNotification(report.clientId(), report.downloadUrl(), report.expiresAt()));
+        dispatcher.dispatch(
+                new ReportReadyNotification(report.clientId(), report.downloadUrl(), report.expiresAt()),
+                EventReference.of(envelope));
     }
 }

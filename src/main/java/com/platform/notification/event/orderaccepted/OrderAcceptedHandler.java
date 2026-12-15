@@ -6,6 +6,7 @@ import com.platform.notification.service.notification.NotificationDispatcher;
 import com.platform.notification.service.notification.OrderAcceptedNotification;
 import com.platform.notification.service.notification.ShortOrderId;
 import com.platform.notification.service.payload.EventEnvelope;
+import com.platform.notification.service.payload.EventReference;
 import com.platform.notification.service.payload.OrderAcceptedPayload;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -32,6 +33,7 @@ public class OrderAcceptedHandler implements EventHandler {
                 order.clientId(),
                 ShortOrderId.of(order.sourceOrderId()),
                 order.lines().size(),
-                order.totalAmount()));
+                order.totalAmount()),
+                EventReference.of(envelope));
     }
 }

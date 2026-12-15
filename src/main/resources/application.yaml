@@ -65,6 +65,8 @@ notification:
   consumer:
     enabled: ${NOTIFICATION_CONSUMER_ENABLED:true}
   locale: ${NOTIFICATION_LOCALE:en}
+  inbox:
+    ttl: ${NOTIFICATION_INBOX_TTL:P14D}
   email:
     sender: ${NOTIFICATION_EMAIL_SENDER:no-reply@notification.local}
     endpoint: ${NOTIFICATION_SES_ENDPOINT:${spring.cloud.aws.endpoint:}}
