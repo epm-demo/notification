@@ -67,6 +67,12 @@ data "aws_iam_policy_document" "task" {
     actions   = ["ses:SendEmail"]
     resources = [data.aws_sesv2_email_identity.sender.arn]
   }
+
+  statement {
+    sid       = "WriteTraces"
+    actions   = ["xray:PutTraceSegments"]
+    resources = ["*"]
+  }
 }
 
 resource "aws_iam_role_policy" "task" {

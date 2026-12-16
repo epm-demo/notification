@@ -5,15 +5,17 @@ locals {
   health_check   = "bash -c 'exec 3<>/dev/tcp/127.0.0.1/${local.container_port} && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"
 
   environment = {
-    NOTIFICATION_AWS_ENDPOINT          = ""
-    NOTIFICATION_AWS_REGION            = data.aws_region.current.region
-    NOTIFICATION_AWS_ACCESS_KEY_ID     = ""
-    NOTIFICATION_AWS_SECRET_ACCESS_KEY = ""
-    NOTIFICATION_QUEUE_NAME            = aws_sqs_queue.events.name
-    NOTIFICATION_TABLE_NAME            = aws_dynamodb_table.notification.name
-    NOTIFICATION_EMAIL_SENDER          = data.aws_sesv2_email_identity.sender.email_identity
-    NOTIFICATION_INBOX_TTL             = "P14D"
-    JAVA_TOOL_OPTIONS                  = "-XX:MaxRAMPercentage=75"
+    NOTIFICATION_AWS_ENDPOINT           = ""
+    NOTIFICATION_AWS_REGION             = data.aws_region.current.region
+    NOTIFICATION_AWS_ACCESS_KEY_ID      = ""
+    NOTIFICATION_AWS_SECRET_ACCESS_KEY  = ""
+    NOTIFICATION_QUEUE_NAME             = aws_sqs_queue.events.name
+    NOTIFICATION_TABLE_NAME             = aws_dynamodb_table.notification.name
+    NOTIFICATION_EMAIL_SENDER           = data.aws_sesv2_email_identity.sender.email_identity
+    NOTIFICATION_INBOX_TTL              = "P14D"
+    NOTIFICATION_TRACING_EXPORT_ENABLED = "true"
+    NOTIFICATION_TRACING_OTLP_ENDPOINT  = local.collector_otlp_traces_url
+    JAVA_TOOL_OPTIONS                   = "-XX:MaxRAMPercentage=60"
   }
 }
 
@@ -70,7 +72,7 @@ resource "aws_ecs_task_definition" "service" {
         awslogs-stream-prefix = "ecs"
       }
     }
-  }])
+  }, local.collector_container])
 }
 
 resource "aws_ecs_service" "service" {
