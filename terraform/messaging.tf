@@ -46,7 +46,7 @@ resource "aws_sns_topic_subscription" "events" {
   endpoint             = aws_sqs_queue.events.arn
   raw_message_delivery = true
   filter_policy_scope  = "MessageAttributes"
-  filter_policy        = jsonencode({ eventType = ["ClientChanged", "OrderAccepted", "OrderRejected", "ReportReady"] })
+  filter_policy        = jsonencode({ eventType = ["ClientChanged", "ClientLoginLinked", "OrderAccepted", "OrderRejected", "ReportReady"] })
 
   depends_on = [aws_sqs_queue_policy.events]
 }
