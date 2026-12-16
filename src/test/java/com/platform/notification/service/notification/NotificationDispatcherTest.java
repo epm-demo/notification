@@ -16,11 +16,14 @@ import static org.mockito.Mockito.when;
 import com.platform.notification.entities.recipient.Channel;
 import com.platform.notification.entities.recipient.Recipient;
 import com.platform.notification.repositories.InboxRepository;
+import com.platform.notification.repositories.PreferencesRepository;
 import com.platform.notification.repositories.RecipientRepository;
 import com.platform.notification.service.channel.ChannelRegistry;
 import com.platform.notification.service.channel.NotificationChannel;
+import com.platform.notification.service.delivery.NotificationDelivery;
 import com.platform.notification.service.exceptions.RecipientNotFoundException;
 import com.platform.notification.service.payload.EventReference;
+import com.platform.notification.service.settings.ChannelReadiness;
 import com.platform.notification.support.NotificationFixtures;
 import java.util.Optional;
 import java.util.UUID;
@@ -56,11 +59,18 @@ class NotificationDispatcherTest {
     @Mock
     private NotificationChannel emailChannel;
 
+    @Mock
+    private PreferencesRepository preferencesRepository;
+
+    @Mock
+    private ChannelReadiness readiness;
+
     private NotificationDispatcher dispatcher;
 
     @BeforeEach
     void setUp() {
-        dispatcher = new NotificationDispatcher(recipientRepository, inboxRepository, channelRegistry, texts);
+        dispatcher = new NotificationDispatcher(recipientRepository, inboxRepository,
+                new NotificationDelivery(preferencesRepository, readiness, channelRegistry), texts);
         lenient().when(inboxRepository.recordIfAbsent(any(), any())).thenReturn(true);
     }
 

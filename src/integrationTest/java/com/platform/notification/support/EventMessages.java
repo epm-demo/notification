@@ -47,6 +47,11 @@ public final class EventMessages {
                 .formatted(clientId, name, email, PRICE_TYPE_ID));
     }
 
+    public static String clientLoginLinked(String clientId, String subjectId) {
+        return envelope("ClientLoginLinked", """
+                {"clientId":"%s","subjectId":"%s"}""".formatted(clientId, subjectId));
+    }
+
     public static String uniqueAddress(String clientId) {
         return "client-" + clientId + "@example.com";
     }

@@ -1,6 +1,8 @@
 locals {
   account_id               = data.aws_caller_identity.current.account_id
   permissions_boundary_arn = "arn:${data.aws_partition.current.partition}:iam::${local.account_id}:policy/epm-demo-ci-boundary-notification"
+  telegram_secret_name     = "epm-demo/telegram-bot-token"
+  telegram_secret_arn      = "arn:${data.aws_partition.current.partition}:secretsmanager:${data.aws_region.current.region}:${local.account_id}:secret:${local.telegram_secret_name}-??????"
 }
 
 data "aws_iam_policy_document" "task_assume" {
@@ -60,6 +62,12 @@ data "aws_iam_policy_document" "task" {
     sid       = "UseRecipientsAndInbox"
     actions   = ["dynamodb:PutItem", "dynamodb:DeleteItem", "dynamodb:Query"]
     resources = [aws_dynamodb_table.notification.arn]
+  }
+
+  statement {
+    sid       = "ReadTelegramBotToken"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [local.telegram_secret_arn]
   }
 
   statement {

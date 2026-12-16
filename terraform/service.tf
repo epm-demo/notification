@@ -2,7 +2,9 @@ locals {
   service_name   = "epm-demo-notification"
   container_name = "notification"
   container_port = 8081
-  health_check   = "bash -c 'exec 3<>/dev/tcp/127.0.0.1/${local.container_port} && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"
+  context_path   = "/notification"
+  jwt_issuer     = local.foundation["cognito/customers/issuer"]
+  health_check   = "bash -c 'exec 3<>/dev/tcp/127.0.0.1/${local.container_port} && printf \"GET ${local.context_path}/actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"
 
   environment = {
     NOTIFICATION_AWS_ENDPOINT           = ""
@@ -15,6 +17,11 @@ locals {
     NOTIFICATION_INBOX_TTL              = "P14D"
     NOTIFICATION_TRACING_EXPORT_ENABLED = "true"
     NOTIFICATION_TRACING_OTLP_ENDPOINT  = local.collector_otlp_traces_url
+    SERVER_SERVLET_CONTEXT_PATH         = local.context_path
+    NOTIFICATION_JWT_ISSUER_URI         = local.jwt_issuer
+    NOTIFICATION_JWT_JWK_SET_URI        = "${local.jwt_issuer}/.well-known/jwks.json"
+    NOTIFICATION_JWT_CLIENT_ID          = local.web_client_id
+    NOTIFICATION_TELEGRAM_SECRET_ID     = local.telegram_secret_name
     JAVA_TOOL_OPTIONS                   = "-XX:MaxRAMPercentage=60"
   }
 }
@@ -82,6 +89,7 @@ resource "aws_ecs_service" "service" {
   desired_count                      = 1
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200
+  health_check_grace_period_seconds  = 300
   wait_for_steady_state              = false
 
   capacity_provider_strategy {
@@ -95,12 +103,19 @@ resource "aws_ecs_service" "service" {
     assign_public_ip = true
   }
 
+  load_balancer {
+    target_group_arn = aws_lb_target_group.service.arn
+    container_name   = local.container_name
+    container_port   = local.container_port
+  }
+
   deployment_circuit_breaker {
     enable   = true
     rollback = true
   }
 
   depends_on = [
+    aws_lb_listener_rule.service,
     aws_iam_role_policy.task,
     aws_iam_role_policy.execution,
   ]
