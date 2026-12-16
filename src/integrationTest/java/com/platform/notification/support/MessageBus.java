@@ -21,7 +21,8 @@ public final class MessageBus {
     public static final String NOTIFICATION_DLQ = "notification-dlq";
     public static final String EVENT_TYPE_ATTRIBUTE = "eventType";
 
-    private static final List<String> EVENT_TYPES = List.of("ClientChanged", "OrderAccepted", "OrderRejected",
+    private static final List<String> EVENT_TYPES = List.of("ClientChanged", "ClientLoginLinked", "OrderAccepted",
+            "OrderRejected",
             "ReportReady");
     private static final String MAX_RECEIVE_COUNT = "10";
     private static final String VISIBILITY_TIMEOUT_SECONDS = "2";

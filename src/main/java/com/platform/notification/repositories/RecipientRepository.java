@@ -34,13 +34,8 @@ public class RecipientRepository {
     }
 
     public Optional<Recipient> findByClientId(UUID clientId) {
-        var response = dynamoDb.query(request -> request
-                .tableName(awsProperties.tableName())
-                .consistentRead(true)
-                .keyConditionExpression("%s = :clientId".formatted(CLIENT_ID))
-                .expressionAttributeValues(Map.of(":clientId", text(clientId.toString())))
-                .limit(1));
-        return response.items().stream().findFirst().map(RecipientRepository::toRecipient);
+        return TableItems.findItem(dynamoDb, awsProperties.tableName(), clientId.toString(), Channel.EMAIL.name())
+                .map(RecipientRepository::toRecipient);
     }
 
     private static Recipient toRecipient(Map<String, AttributeValue> item) {

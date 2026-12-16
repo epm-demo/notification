@@ -4,6 +4,10 @@ import static org.awaitility.Awaitility.await;
 
 import com.platform.notification.support.SentEmails.SentEmail;
 import java.time.Duration;
+import java.util.UUID;
+import com.platform.notification.repositories.LoginLinkRepository;
+import com.platform.notification.telegram.TelegramTokenWatcher;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -19,6 +23,8 @@ public abstract class IntegrationTest {
     protected static final Duration DELIVERY_TIMEOUT = Duration.ofSeconds(20);
     protected static final Duration QUEUE_SETTLE_TIMEOUT = Duration.ofSeconds(10);
     protected static final Duration POLL_INTERVAL = Duration.ofMillis(200);
+    protected static final String ISSUER = "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example";
+    protected static final String WEB_CLIENT_ID = "web-client";
 
     @Autowired
     protected MockMvcTester mvc;
@@ -28,6 +34,16 @@ public abstract class IntegrationTest {
     protected final AwsFixture aws = AwsFixture.instance();
 
     protected final SentEmails emails = SentEmails.instance();
+
+    protected final FakeTelegram telegram = FakeTelegram.instance();
+
+    protected final BotSecret botSecret = BotSecret.instance();
+
+    @Autowired
+    private TelegramTokenWatcher tokenWatcher;
+
+    @Autowired
+    private LoginLinkRepository loginLinks;
 
     @DynamicPropertySource
     static void containerProperties(DynamicPropertyRegistry registry) {
@@ -42,12 +58,42 @@ public abstract class IntegrationTest {
         registry.add("notification.aws.queue-name", () -> MessageBus.NOTIFICATION_QUEUE);
         registry.add("notification.aws.table-name", () -> AwsFixture.TABLE_NAME);
         registry.add("spring.cloud.aws.sqs.listener.poll-timeout", () -> "1s");
+        registry.add("notification.security.issuer-uri", () -> ISSUER);
+        registry.add("notification.security.jwk-set-uri", () -> ISSUER + "/.well-known/jwks.json");
+        registry.add("notification.security.client-id", () -> WEB_CLIENT_ID);
+        registry.add("notification.telegram.secret-id", () -> BotSecret.SECRET_ID);
+        registry.add("notification.telegram.api-base-url", () -> FakeTelegram.instance().baseUrl());
+        registry.add("notification.telegram.token-refresh", () -> "PT1H");
+        registry.add("notification.telegram.poll-timeout", () -> "1s");
+        registry.add("notification.telegram.request-timeout", () -> "1s");
     }
 
     @BeforeEach
     void resetQueues() {
         bus.drainAll();
         awaitNotificationQueueDrained();
+    }
+
+    @AfterEach
+    void turnTelegramOff() {
+        botSecret.delete();
+        tokenWatcher.refresh();
+        telegram.reset();
+    }
+
+    protected void turnTelegramOn(String token) {
+        botSecret.put(token);
+        tokenWatcher.refresh();
+    }
+
+    protected Caller registerCaller() {
+        var caller = new Caller(UUID.randomUUID(), UUID.randomUUID().toString());
+        loginLinks.save(caller.subject(), caller.clientId());
+        return caller;
+    }
+
+    protected void refreshBotToken() {
+        tokenWatcher.refresh();
     }
 
     protected void awaitNotificationQueueDrained() {

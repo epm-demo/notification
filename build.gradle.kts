@@ -1,8 +1,11 @@
+import org.openapitools.generator.gradle.plugin.tasks.GenerateTask
+
 plugins {
     java
     jacoco
     id("org.springframework.boot") version "4.2.0"
     id("io.spring.dependency-management") version "1.1.7"
+    id("org.openapi.generator") version "7.28.0"
     id("com.google.cloud.tools.jib") version "3.5.5"
     id("com.diffplug.spotless") version "8.12.0"
 }
@@ -32,9 +35,11 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.springframework.boot:spring-boot-starter-opentelemetry")
     implementation("org.springframework.boot:spring-boot-starter-validation")
+    implementation("org.springframework.boot:spring-boot-starter-security-oauth2-resource-server")
     implementation("io.awspring.cloud:spring-cloud-aws-starter-sqs")
     implementation("io.awspring.cloud:spring-cloud-aws-starter-dynamodb")
     implementation("software.amazon.awssdk:sesv2")
+    implementation("software.amazon.awssdk:secretsmanager")
     implementation("io.github.resilience4j:resilience4j-retry:2.4.0")
     implementation("io.github.resilience4j:resilience4j-circuitbreaker:2.4.0")
     compileOnly("org.projectlombok:lombok")
@@ -42,6 +47,47 @@ dependencies {
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+val openApiOutputDir = layout.buildDirectory.dir("generated/openapi")
+
+tasks.named<GenerateTask>("openApiGenerate") {
+    generatorName = "spring"
+    inputSpec = layout.projectDirectory.file("src/main/resources/openapi.yaml")
+    outputDir = openApiOutputDir
+    apiPackage = "com.platform.notification.api"
+    modelPackage = "com.platform.notification.dto"
+    modelNameSuffix = "Dto"
+    typeMappings = mapOf("DateTime" to "Instant")
+    importMappings = mapOf("Instant" to "java.time.Instant")
+    configOptions = mapOf(
+        "interfaceOnly" to "true",
+        "skipDefaultInterface" to "true",
+        "useSpringBoot4" to "true",
+        "useSpringBoot3" to "false",
+        "useJackson3" to "true",
+        "useTags" to "true",
+        "useBeanValidation" to "true",
+        "openApiNullable" to "false",
+        "generateJsonIncludeAnnotations" to "true",
+        "documentationProvider" to "none",
+        "annotationLibrary" to "none",
+        "hideGenerationTimestamp" to "true",
+        "configPackage" to "com.platform.notification.api.configuration",
+        "sourceFolder" to "src/main/java",
+    )
+}
+
+sourceSets {
+    main {
+        java {
+            srcDir(openApiOutputDir.map { it.dir("src/main/java") })
+        }
+    }
+}
+
+tasks.compileJava {
+    dependsOn(tasks.named("openApiGenerate"))
 }
 
 jib {
@@ -69,6 +115,7 @@ testing {
                 implementation("org.awaitility:awaitility")
                 implementation("org.springframework.boot:spring-boot-micrometer-tracing-test")
                 implementation("software.amazon.awssdk:sns")
+                implementation("org.springframework.security:spring-security-test")
             }
             targets {
                 all {
@@ -109,6 +156,9 @@ jacoco {
 }
 
 val coverageExcludes = listOf(
+    "com/platform/notification/api/*",
+    "com/platform/notification/api/configuration/**",
+    "com/platform/notification/dto/**",
     "com/platform/notification/NotificationApplication*",
     "com/platform/notification/config/**/*Properties*",
 )

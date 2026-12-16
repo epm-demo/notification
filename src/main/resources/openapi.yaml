@@ -1,0 +1,303 @@
+openapi: 3.0.3
+info:
+  title: Notification API
+  version: 1.0.0
+  description: >
+    Customer API for choosing how each kind of notification is delivered and
+    for linking a Telegram chat. The caller is always the client linked to the
+    bearer token's subject; no endpoint takes a client id. Errors are returned
+    as `application/problem+json`.
+servers:
+  - url: /
+security:
+  - bearerAuth: []
+tags:
+  - name: Settings
+    description: Notification types, the channels ready for the caller, and the caller's channel per type
+  - name: Telegram
+    description: Linking a Telegram chat through the bot
+paths:
+  /types:
+    get:
+      tags: [Settings]
+      operationId: listNotificationTypes
+      summary: List the notification types
+      responses:
+        '200':
+          description: Every notification type with its display name
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/NotificationTypeOption'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /channels:
+    get:
+      tags: [Settings]
+      operationId: listChannels
+      summary: List the channels ready for the caller
+      description: >
+        EMAIL is always ready. TELEGRAM is listed only while the bot is active
+        and the caller's chat is linked and not blocked.
+      responses:
+        '200':
+          description: The channels the caller can choose
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ChannelOption'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /settings:
+    get:
+      tags: [Settings]
+      operationId: getSettings
+      summary: Get the caller's channel per notification type
+      description: >
+        One item per type. `channel` is the channel a notification of that type
+        is delivered by now. `preferredChannel` is the stored choice; when it is
+        not ready, `fallback` is true and `channel` is EMAIL.
+      responses:
+        '200':
+          description: The caller's settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Settings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags: [Settings]
+      operationId: updateSettings
+      summary: Replace the caller's channel per notification type
+      description: >
+        The body names every type exactly once. A channel that is not ready for
+        the caller is rejected with 409 and nothing is stored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettingsUpdate'
+      responses:
+        '200':
+          description: The stored settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Settings'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /telegram:
+    get:
+      tags: [Telegram]
+      operationId: getTelegram
+      summary: Get the Telegram state for the caller
+      responses:
+        '200':
+          description: Whether the bot is available and whether the caller's chat is linked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TelegramState'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    delete:
+      tags: [Telegram]
+      operationId: unlinkTelegram
+      summary: Unlink the caller's Telegram chat
+      description: Stored settings stay as they are; Telegram types fall back to email.
+      responses:
+        '204':
+          description: The chat is unlinked, or none was linked
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /telegram/enroll:
+    post:
+      tags: [Telegram]
+      operationId: enrollTelegram
+      summary: Get a one-time code to link a Telegram chat
+      description: >
+        Returns a short code that links the chat it is sent from to the caller.
+        The code works once and expires; a new code replaces the previous one.
+      responses:
+        '201':
+          description: A new enrollment code
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Enrollment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    NotificationType:
+      type: string
+      enum: [ORDER_ACCEPTED, ORDER_REJECTED, REPORT_READY]
+    ChannelCode:
+      type: string
+      enum: [EMAIL, TELEGRAM]
+    NotificationTypeOption:
+      type: object
+      required: [code, name]
+      properties:
+        code:
+          $ref: '#/components/schemas/NotificationType'
+        name:
+          type: string
+    ChannelOption:
+      type: object
+      required: [code, name]
+      properties:
+        code:
+          $ref: '#/components/schemas/ChannelCode'
+        name:
+          type: string
+    Setting:
+      type: object
+      required: [type, channel, preferredChannel, fallback]
+      properties:
+        type:
+          $ref: '#/components/schemas/NotificationType'
+        channel:
+          $ref: '#/components/schemas/ChannelCode'
+        preferredChannel:
+          $ref: '#/components/schemas/ChannelCode'
+        fallback:
+          type: boolean
+    Settings:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Setting'
+    SettingChoice:
+      type: object
+      required: [type, channel]
+      properties:
+        type:
+          $ref: '#/components/schemas/NotificationType'
+        channel:
+          $ref: '#/components/schemas/ChannelCode'
+    SettingsUpdate:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/SettingChoice'
+    TelegramState:
+      type: object
+      required: [available, linked]
+      properties:
+        available:
+          type: boolean
+          description: The bot is active
+        linked:
+          type: boolean
+          description: The caller's chat is linked and not blocked
+        botUsername:
+          type: string
+          description: Present while the bot is active
+        botLink:
+          type: string
+          format: uri
+          description: The bot's t.me link, present while the bot is active
+        chatName:
+          type: string
+          description: Present while a chat is linked
+        linkedAt:
+          type: string
+          format: date-time
+          description: Present while a chat is linked
+    Enrollment:
+      type: object
+      required: [code, expiresAt, botUsername, botLink]
+      properties:
+        code:
+          type: string
+          example: ABCD-EFGH
+        expiresAt:
+          type: string
+          format: date-time
+        botUsername:
+          type: string
+        botLink:
+          type: string
+          format: uri
+          description: Opens the bot with the code prefilled as /start
+    Problem:
+      type: object
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri
+  responses:
+    BadRequest:
+      description: The request is malformed or fails validation
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: The bearer token is missing or invalid
+    Forbidden:
+      description: The token's subject is linked to no client, or to more than one
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: A named channel is not ready for the caller
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ServiceUnavailable:
+      description: Telegram is not available right now
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
