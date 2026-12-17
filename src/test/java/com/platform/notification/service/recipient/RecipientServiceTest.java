@@ -2,8 +2,7 @@ package com.platform.notification.service.recipient;
 
 import static org.mockito.Mockito.verify;
 
-import com.platform.notification.entities.recipient.Channel;
-import com.platform.notification.entities.recipient.Recipient;
+import com.platform.notification.entities.recipient.EmailContact;
 import com.platform.notification.repositories.RecipientRepository;
 import com.platform.notification.service.payload.ClientChangedPayload;
 import java.util.UUID;
@@ -26,12 +25,11 @@ class RecipientServiceTest {
     private RecipientService recipientService;
 
     @Test
-    void save_shouldStoreEmailRecipient_whenClientChanges() {
+    void save_shouldStoreNameAndEmail_whenClientChanges() {
         var client = new ClientChangedPayload(CLIENT_ID, "Acme", "jane.doe@example.com", PRICE_TYPE_ID);
 
         recipientService.save(client);
 
-        verify(recipientRepository)
-                .save(new Recipient(CLIENT_ID, Channel.EMAIL, "jane.doe@example.com", "Acme"));
+        verify(recipientRepository).saveClientDetails(CLIENT_ID, "Acme", new EmailContact("jane.doe@example.com"));
     }
 }

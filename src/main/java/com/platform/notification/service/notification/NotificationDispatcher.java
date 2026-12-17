@@ -4,7 +4,8 @@ import com.platform.notification.entities.recipient.Recipient;
 import com.platform.notification.logging.LogEvent;
 import com.platform.notification.repositories.InboxRepository;
 import com.platform.notification.repositories.RecipientRepository;
-import com.platform.notification.service.delivery.NotificationDelivery;
+import com.platform.notification.service.channel.ChannelRegistry;
+import com.platform.notification.service.exceptions.MissingContactException;
 import com.platform.notification.service.exceptions.RecipientNotFoundException;
 import com.platform.notification.service.payload.EventReference;
 import java.util.UUID;
@@ -19,7 +20,7 @@ public class NotificationDispatcher {
 
     private final RecipientRepository recipientRepository;
     private final InboxRepository inboxRepository;
-    private final NotificationDelivery delivery;
+    private final ChannelRegistry channelRegistry;
     private final NotificationTexts texts;
 
     public void dispatch(Notification notification, EventReference event) {
@@ -68,8 +69,10 @@ public class NotificationDispatcher {
     }
 
     private void send(Notification notification, Recipient recipient, EventReference event) {
-        var message = notification.compose(texts);
-        var channel = delivery.deliver(recipient, notification.kind(), message, event);
+        var channel = recipient.preferredChannel(notification.kind());
+        var contact = recipient.contactFor(channel)
+                .orElseThrow(() -> new MissingContactException(recipient.clientId(), channel));
+        channelRegistry.channelFor(channel).send(recipient.clientId(), contact, notification.compose(texts), event);
         log.atInfo()
                 .addKeyValue("event", LogEvent.NOTIFICATION_SENT)
                 .addKeyValue("eventId", event.eventId())

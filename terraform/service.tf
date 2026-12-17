@@ -12,7 +12,9 @@ locals {
     NOTIFICATION_AWS_ACCESS_KEY_ID      = ""
     NOTIFICATION_AWS_SECRET_ACCESS_KEY  = ""
     NOTIFICATION_QUEUE_NAME             = aws_sqs_queue.events.name
-    NOTIFICATION_TABLE_NAME             = aws_dynamodb_table.notification.name
+    NOTIFICATION_RECIPIENTS_TABLE       = aws_dynamodb_table.recipients.name
+    NOTIFICATION_TELEGRAM_CODES_TABLE   = aws_dynamodb_table.telegram_codes.name
+    NOTIFICATION_INBOX_TABLE            = aws_dynamodb_table.inbox.name
     NOTIFICATION_EMAIL_SENDER           = data.aws_sesv2_email_identity.sender.email_identity
     NOTIFICATION_INBOX_TTL              = "P14D"
     NOTIFICATION_TRACING_EXPORT_ENABLED = "true"

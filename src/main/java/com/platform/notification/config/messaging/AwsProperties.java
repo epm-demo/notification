@@ -8,4 +8,6 @@ import org.springframework.validation.annotation.Validated;
 @ConfigurationProperties("notification.aws")
 public record AwsProperties(
         @NotBlank String queueName,
-        @NotBlank String tableName) {}
+        @NotBlank String recipientsTable,
+        @NotBlank String telegramCodesTable,
+        @NotBlank String inboxTable) {}

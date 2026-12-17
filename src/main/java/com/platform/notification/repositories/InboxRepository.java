@@ -1,14 +1,8 @@
 package com.platform.notification.repositories;
 
-import static com.platform.notification.repositories.NotificationTable.CHANNEL;
-import static com.platform.notification.repositories.NotificationTable.CLIENT_ID;
-import static com.platform.notification.repositories.NotificationTable.EVENT_TYPE;
-import static com.platform.notification.repositories.NotificationTable.EXPIRES_AT;
-import static com.platform.notification.repositories.NotificationTable.RECEIVED_AT;
-
 import com.platform.notification.config.InboxProperties;
 import com.platform.notification.config.messaging.AwsProperties;
-import java.time.Instant;
+import java.time.Clock;
 import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -21,26 +15,28 @@ import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedExce
 @RequiredArgsConstructor
 public class InboxRepository {
 
-    private static final String INBOX_CHANNEL = "INBOX";
-    private static final String KEY_PREFIX = "event#";
+    private static final String EVENT_ID = "eventId";
+    private static final String EVENT_TYPE = "eventType";
+    private static final String RECEIVED_AT = "receivedAt";
+    private static final String EXPIRES_AT = "expiresAt";
 
     private final DynamoDbClient dynamoDb;
     private final AwsProperties awsProperties;
     private final InboxProperties inboxProperties;
+    private final Clock clock;
 
     public boolean recordIfAbsent(UUID eventId, String eventType) {
-        var receivedAt = Instant.now();
+        var receivedAt = clock.instant();
         var expiresAt = receivedAt.plus(inboxProperties.ttl());
         try {
             dynamoDb.putItem(request -> request
-                    .tableName(awsProperties.tableName())
+                    .tableName(awsProperties.inboxTable())
                     .item(Map.of(
-                            CLIENT_ID, text(inboxKey(eventId)),
-                            CHANNEL, text(INBOX_CHANNEL),
-                            EVENT_TYPE, text(eventType),
-                            RECEIVED_AT, text(receivedAt.toString()),
-                            EXPIRES_AT, number(expiresAt.getEpochSecond())))
-                    .conditionExpression("attribute_not_exists(%s)".formatted(CLIENT_ID)));
+                            EVENT_ID, eventKey(eventId),
+                            EVENT_TYPE, AttributeValue.fromS(eventType),
+                            RECEIVED_AT, AttributeValue.fromS(receivedAt.toString()),
+                            EXPIRES_AT, AttributeValue.fromN(Long.toString(expiresAt.getEpochSecond()))))
+                    .conditionExpression("attribute_not_exists(%s)".formatted(EVENT_ID)));
             return true;
         } catch (ConditionalCheckFailedException e) {
             return false;
@@ -49,22 +45,14 @@ public class InboxRepository {
 
     public void forget(UUID eventId) {
         dynamoDb.deleteItem(request -> request
-                .tableName(awsProperties.tableName())
-                .key(Map.of(CLIENT_ID, text(inboxKey(eventId)), CHANNEL, text(INBOX_CHANNEL))));
+                .tableName(awsProperties.inboxTable())
+                .key(Map.of(EVENT_ID, eventKey(eventId))));
     }
 
-    private static String inboxKey(UUID eventId) {
+    private static AttributeValue eventKey(UUID eventId) {
         if (eventId == null) {
             throw new IllegalArgumentException("eventId is required to build an inbox key");
         }
-        return KEY_PREFIX + eventId;
-    }
-
-    private static AttributeValue text(String value) {
-        return AttributeValue.fromS(value);
-    }
-
-    private static AttributeValue number(long value) {
-        return AttributeValue.fromN(Long.toString(value));
+        return AttributeValue.fromS(eventId.toString());
     }
 }

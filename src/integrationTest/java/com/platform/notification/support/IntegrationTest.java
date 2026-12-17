@@ -56,7 +56,9 @@ public abstract class IntegrationTest {
         registry.add("spring.cloud.aws.credentials.access-key", () -> TestContainers.AWS_ACCESS_KEY);
         registry.add("spring.cloud.aws.credentials.secret-key", () -> TestContainers.AWS_SECRET_KEY);
         registry.add("notification.aws.queue-name", () -> MessageBus.NOTIFICATION_QUEUE);
-        registry.add("notification.aws.table-name", () -> AwsFixture.TABLE_NAME);
+        registry.add("notification.aws.recipients-table", () -> AwsFixture.RECIPIENTS_TABLE);
+        registry.add("notification.aws.telegram-codes-table", () -> AwsFixture.TELEGRAM_CODES_TABLE);
+        registry.add("notification.aws.inbox-table", () -> AwsFixture.INBOX_TABLE);
         registry.add("spring.cloud.aws.sqs.listener.poll-timeout", () -> "1s");
         registry.add("notification.security.issuer-uri", () -> ISSUER);
         registry.add("notification.security.jwk-set-uri", () -> ISSUER + "/.well-known/jwks.json");
@@ -110,6 +112,6 @@ public abstract class IntegrationTest {
     }
 
     protected void putEmailRecipient(String clientId, String address) {
-        aws.putRecipient(new AwsFixture.Recipient(clientId, "EMAIL", address, "Acme"));
+        aws.putRecipient(new AwsFixture.EmailRecipient(clientId, address, "Acme"));
     }
 }

@@ -1,12 +1,13 @@
 package com.platform.notification.repositories;
 
-import static com.platform.notification.repositories.NotificationTable.ADDRESS;
-import static com.platform.notification.repositories.NotificationTable.CHANNEL;
-import static com.platform.notification.repositories.NotificationTable.CLIENT_ID;
-import static com.platform.notification.repositories.NotificationTable.NAME;
+import static com.platform.notification.repositories.RecipientItems.EMAIL_CHANNEL;
+import static com.platform.notification.repositories.RecipientItems.NAME;
+import static com.platform.notification.repositories.RecipientItems.PREFERENCES;
+import static com.platform.notification.repositories.RecipientItems.text;
 
 import com.platform.notification.config.messaging.AwsProperties;
-import com.platform.notification.entities.recipient.Channel;
+import com.platform.notification.entities.recipient.EmailContact;
+import com.platform.notification.entities.recipient.NotificationPreferences;
 import com.platform.notification.entities.recipient.Recipient;
 import java.util.Map;
 import java.util.Optional;
@@ -23,30 +24,27 @@ public class RecipientRepository {
     private final DynamoDbClient dynamoDb;
     private final AwsProperties awsProperties;
 
-    public void save(Recipient recipient) {
-        dynamoDb.putItem(request -> request
-                .tableName(awsProperties.tableName())
-                .item(Map.of(
-                        CLIENT_ID, text(recipient.clientId().toString()),
-                        CHANNEL, text(recipient.channel().name()),
-                        ADDRESS, text(recipient.address()),
-                        NAME, text(recipient.name()))));
+    public void saveClientDetails(UUID clientId, String name, EmailContact email) {
+        dynamoDb.updateItem(request -> request
+                .tableName(awsProperties.recipientsTable())
+                .key(RecipientItems.key(clientId))
+                .updateExpression("SET #name = :name, #email = :email")
+                .expressionAttributeNames(Map.of("#name", NAME, "#email", EMAIL_CHANNEL))
+                .expressionAttributeValues(Map.of(
+                        ":name", text(name),
+                        ":email", RecipientItems.fromEmailContact(email))));
     }
 
     public Optional<Recipient> findByClientId(UUID clientId) {
-        return TableItems.findItem(dynamoDb, awsProperties.tableName(), clientId.toString(), Channel.EMAIL.name())
-                .map(RecipientRepository::toRecipient);
+        return RecipientItems.findItem(dynamoDb, awsProperties.recipientsTable(), clientId)
+                .filter(item -> item.containsKey(NAME))
+                .map(item -> toRecipient(clientId, item));
     }
 
-    private static Recipient toRecipient(Map<String, AttributeValue> item) {
-        return new Recipient(
-                UUID.fromString(item.get(CLIENT_ID).s()),
-                Channel.valueOf(item.get(CHANNEL).s()),
-                item.get(ADDRESS).s(),
-                item.get(NAME).s());
-    }
-
-    private static AttributeValue text(String value) {
-        return AttributeValue.fromS(value);
+    private static Recipient toRecipient(UUID clientId, Map<String, AttributeValue> item) {
+        var preferences = RecipientItems.attribute(item, PREFERENCES)
+                .map(RecipientItems::toPreferences)
+                .orElseGet(NotificationPreferences::none);
+        return new Recipient(clientId, item.get(NAME).s(), RecipientItems.toContacts(item), preferences);
     }
 }

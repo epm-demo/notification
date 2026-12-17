@@ -1,7 +1,6 @@
 package com.platform.notification.service.telegram;
 
 import com.platform.notification.entities.recipient.Recipient;
-import com.platform.notification.entities.telegram.TelegramLink;
 import com.platform.notification.logging.LogEvent;
 import com.platform.notification.repositories.RecipientRepository;
 import com.platform.notification.service.notification.NotificationTexts;
@@ -11,6 +10,7 @@ import com.platform.notification.telegram.IncomingMessageHandler;
 import com.platform.notification.telegram.TelegramApiException;
 import com.platform.notification.telegram.TelegramBotApi;
 import com.platform.notification.telegram.TelegramTransportException;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -42,7 +42,7 @@ public class EnrollmentChatHandler implements IncomingMessageHandler {
         }
         linkService.linkByCode(code, message)
                 .ifPresentOrElse(
-                        link -> reply(bot, message, linkedReply(link)),
+                        clientId -> reply(bot, message, linkedReply(clientId)),
                         () -> reject(bot, message));
     }
 
@@ -52,15 +52,12 @@ public class EnrollmentChatHandler implements IncomingMessageHandler {
                 .addKeyValue("event", LogEvent.TELEGRAM_ENROLLMENT_REJECTED)
                 .addKeyValue("throttled", isNowBlocked)
                 .log("A Telegram enrollment code was missing, used or expired");
-        if (linkService.wasLinkedRecently(message.chatId())) {
-            return;
-        }
         var key = isNowBlocked ? "telegram.reply.too-many-attempts" : "telegram.reply.invalid-code";
         reply(bot, message, texts.resolve(key));
     }
 
-    private String linkedReply(TelegramLink link) {
-        return recipientRepository.findByClientId(link.clientId())
+    private String linkedReply(UUID clientId) {
+        return recipientRepository.findByClientId(clientId)
                 .map(Recipient::name)
                 .map(name -> texts.resolve("telegram.reply.linked", name))
                 .orElseGet(() -> texts.resolve("telegram.reply.linked-unnamed"));

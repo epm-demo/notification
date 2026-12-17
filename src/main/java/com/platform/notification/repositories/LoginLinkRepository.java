@@ -1,9 +1,8 @@
 package com.platform.notification.repositories;
 
-import static com.platform.notification.repositories.NotificationTable.CHANNEL;
-import static com.platform.notification.repositories.NotificationTable.CLIENT_ID;
-import static com.platform.notification.repositories.NotificationTable.OWNER_CLIENT_ID;
-import static com.platform.notification.repositories.TableItems.text;
+import static com.platform.notification.repositories.RecipientItems.CLIENT_ID;
+import static com.platform.notification.repositories.RecipientItems.SUBJECT_ID;
+import static com.platform.notification.repositories.RecipientItems.text;
 
 import com.platform.notification.config.messaging.AwsProperties;
 import java.util.List;
@@ -17,26 +16,32 @@ import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 @RequiredArgsConstructor
 public class LoginLinkRepository {
 
-    private static final String SUBJECT_PREFIX = "subject#";
-    private static final String CLIENT_PREFIX = "client#";
+    static final String BY_SUBJECT_INDEX = "by-subject";
+
+    private static final Map<String, String> SUBJECT_NAME = Map.of("#subject", SUBJECT_ID);
 
     private final DynamoDbClient dynamoDb;
     private final AwsProperties awsProperties;
 
     public void save(String subjectId, UUID clientId) {
-        dynamoDb.putItem(request -> request
-                .tableName(awsProperties.tableName())
-                .item(Map.of(
-                        CLIENT_ID, text(SUBJECT_PREFIX + subjectId),
-                        CHANNEL, text(CLIENT_PREFIX + clientId),
-                        OWNER_CLIENT_ID, text(clientId.toString()))));
+        dynamoDb.updateItem(request -> request
+                .tableName(awsProperties.recipientsTable())
+                .key(RecipientItems.key(clientId))
+                .updateExpression("SET #subject = :subject")
+                .expressionAttributeNames(SUBJECT_NAME)
+                .expressionAttributeValues(Map.of(":subject", text(subjectId))));
     }
 
     public List<UUID> findClientIds(String subjectId) {
-        return TableItems
-                .findItemsWithSortPrefix(dynamoDb, awsProperties.tableName(), SUBJECT_PREFIX + subjectId, CLIENT_PREFIX)
+        return dynamoDb.query(request -> request
+                .tableName(awsProperties.recipientsTable())
+                .indexName(BY_SUBJECT_INDEX)
+                .keyConditionExpression("#subject = :subject")
+                .expressionAttributeNames(SUBJECT_NAME)
+                .expressionAttributeValues(Map.of(":subject", text(subjectId))))
+                .items()
                 .stream()
-                .map(item -> UUID.fromString(item.get(OWNER_CLIENT_ID).s()))
+                .map(item -> UUID.fromString(item.get(CLIENT_ID).s()))
                 .toList();
     }
 }

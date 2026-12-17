@@ -1,7 +1,8 @@
 package com.platform.notification.channel.telegram;
 
 import com.platform.notification.entities.recipient.Channel;
-import com.platform.notification.entities.recipient.Recipient;
+import com.platform.notification.entities.recipient.ChannelContact;
+import com.platform.notification.entities.recipient.TelegramContact;
 import com.platform.notification.service.channel.NotificationChannel;
 import com.platform.notification.service.notification.NotificationMessage;
 import com.platform.notification.service.payload.EventReference;
@@ -12,6 +13,7 @@ import com.platform.notification.telegram.TelegramBot;
 import com.platform.notification.telegram.TelegramBotApi;
 import com.platform.notification.telegram.TelegramTransportException;
 import java.time.Duration;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -32,17 +34,18 @@ public class TelegramChannel implements NotificationChannel {
     }
 
     @Override
-    public void send(Recipient recipient, NotificationMessage message, EventReference event) {
+    public void send(UUID clientId, ChannelContact contact, NotificationMessage message, EventReference event) {
+        var chatId = TelegramContact.class.cast(contact).chatId();
         var bot = telegramBot.active().orElseThrow(() -> new TelegramDeliveryException("Telegram is not active"));
         var text = message.subject() + "\n\n" + message.body();
         if (text.length() > MAX_TEXT_LENGTH) {
             throw new TelegramDeliveryException("The message is longer than Telegram allows");
         }
         try {
-            sendRetryingOnceWhenBrieflyLimited(bot, Long.parseLong(recipient.address()), text);
+            sendRetryingOnceWhenBrieflyLimited(bot, chatId, text);
         } catch (TelegramApiException e) {
             if (e.isChatUnreachable()) {
-                linkService.markBlocked(recipient.clientId());
+                linkService.markBlocked(clientId, chatId);
             }
             throw new TelegramDeliveryException(e);
         } catch (TelegramTransportException e) {

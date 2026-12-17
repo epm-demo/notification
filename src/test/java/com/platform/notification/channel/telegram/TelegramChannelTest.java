@@ -10,7 +10,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.platform.notification.entities.recipient.Channel;
-import com.platform.notification.entities.recipient.Recipient;
+import com.platform.notification.entities.recipient.TelegramContact;
+import com.platform.notification.entities.telegram.LinkStatus;
 import com.platform.notification.service.notification.NotificationMessage;
 import com.platform.notification.service.payload.EventReference;
 import com.platform.notification.service.telegram.TelegramLinkService;
@@ -21,6 +22,7 @@ import com.platform.notification.telegram.TelegramBot;
 import com.platform.notification.telegram.TelegramBotApi;
 import com.platform.notification.telegram.TelegramTransportException;
 import com.platform.notification.telegram.TelegramTransportException.FailureKind;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,7 +36,9 @@ class TelegramChannelTest {
 
     private static final BotToken TOKEN = new BotToken("123456789:AAH-fake_Token");
     private static final UUID CLIENT_ID = UUID.fromString("00000000-0000-0000-0000-000000000042");
-    private static final Recipient RECIPIENT = new Recipient(CLIENT_ID, Channel.TELEGRAM, "555", "Acme");
+    private static final long CHAT_ID = 555;
+    private static final TelegramContact CONTACT = new TelegramContact(CHAT_ID, "Jane", LinkStatus.LINKED,
+            Instant.EPOCH);
     private static final NotificationMessage MESSAGE = new NotificationMessage("Order accepted",
             "Order 7 is accepted.");
     private static final EventReference EVENT = new EventReference(UUID.randomUUID(), "OrderAccepted");
@@ -63,7 +67,7 @@ class TelegramChannelTest {
 
     @Test
     void send_shouldFail_whenBotInactive() {
-        assertThatThrownBy(() -> channel.send(RECIPIENT, MESSAGE, EVENT))
+        assertThatThrownBy(() -> channel.send(CLIENT_ID, CONTACT, MESSAGE, EVENT))
                 .isInstanceOf(TelegramDeliveryException.class)
                 .hasMessage("Telegram is not active");
         verifyNoInteractions(botApi);
@@ -74,7 +78,7 @@ class TelegramChannelTest {
         activate();
         var longMessage = new NotificationMessage("Report", "x".repeat(TelegramChannel.MAX_TEXT_LENGTH));
 
-        assertThatThrownBy(() -> channel.send(RECIPIENT, longMessage, EVENT))
+        assertThatThrownBy(() -> channel.send(CLIENT_ID, CONTACT, longMessage, EVENT))
                 .isInstanceOf(TelegramDeliveryException.class);
         verifyNoInteractions(botApi);
     }
@@ -83,38 +87,41 @@ class TelegramChannelTest {
     void send_shouldSendSubjectAndBody_whenBotActive() {
         activate();
 
-        channel.send(RECIPIENT, MESSAGE, EVENT);
+        channel.send(CLIENT_ID, CONTACT, MESSAGE, EVENT);
 
-        verify(botApi).sendMessage(TOKEN, 555, TEXT);
+        verify(botApi).sendMessage(TOKEN, CHAT_ID, TEXT);
     }
 
     @Test
     void send_shouldRetryOnce_whenBrieflyRateLimited() {
         activate();
-        doThrow(rateLimitedFor(1)).doNothing().when(botApi).sendMessage(TOKEN, 555, TEXT);
+        doThrow(rateLimitedFor(1)).doNothing().when(botApi).sendMessage(TOKEN, CHAT_ID, TEXT);
 
-        channel.send(RECIPIENT, MESSAGE, EVENT);
+        channel.send(CLIENT_ID, CONTACT, MESSAGE, EVENT);
 
-        verify(botApi, times(2)).sendMessage(TOKEN, 555, TEXT);
+        verify(botApi, times(2)).sendMessage(TOKEN, CHAT_ID, TEXT);
     }
 
     @Test
     void send_shouldFailWithoutRetry_whenRateLimitTooLong() {
         activate();
-        doThrow(rateLimitedFor(30)).when(botApi).sendMessage(TOKEN, 555, TEXT);
+        doThrow(rateLimitedFor(30)).when(botApi).sendMessage(TOKEN, CHAT_ID, TEXT);
 
-        assertThatThrownBy(() -> channel.send(RECIPIENT, MESSAGE, EVENT)).isInstanceOf(TelegramDeliveryException.class);
-        verify(botApi, times(1)).sendMessage(TOKEN, 555, TEXT);
-        verify(linkService, never()).markBlocked(CLIENT_ID);
+        assertThatThrownBy(() -> channel.send(CLIENT_ID, CONTACT, MESSAGE, EVENT))
+                .isInstanceOf(TelegramDeliveryException.class);
+        verify(botApi, times(1)).sendMessage(TOKEN, CHAT_ID, TEXT);
+        verify(linkService, never()).markBlocked(CLIENT_ID, CHAT_ID);
     }
 
     @Test
     void send_shouldFailWithoutRetry_whenErrorHasRetryAfterButIsNotRateLimit() {
         activate();
-        doThrow(new TelegramApiException("sendMessage", 500, "Internal", 1)).when(botApi).sendMessage(TOKEN, 555, TEXT);
+        doThrow(new TelegramApiException("sendMessage", 500, "Internal", 1)).when(botApi)
+                .sendMessage(TOKEN, CHAT_ID, TEXT);
 
-        assertThatThrownBy(() -> channel.send(RECIPIENT, MESSAGE, EVENT)).isInstanceOf(TelegramDeliveryException.class);
-        verify(botApi, times(1)).sendMessage(TOKEN, 555, TEXT);
+        assertThatThrownBy(() -> channel.send(CLIENT_ID, CONTACT, MESSAGE, EVENT))
+                .isInstanceOf(TelegramDeliveryException.class);
+        verify(botApi, times(1)).sendMessage(TOKEN, CHAT_ID, TEXT);
     }
 
     @Test
@@ -122,10 +129,11 @@ class TelegramChannelTest {
         activate();
         doThrow(new TelegramApiException("sendMessage", 403, "Forbidden: bot was blocked by the user", 0))
                 .when(botApi)
-                .sendMessage(TOKEN, 555, TEXT);
+                .sendMessage(TOKEN, CHAT_ID, TEXT);
 
-        assertThatThrownBy(() -> channel.send(RECIPIENT, MESSAGE, EVENT)).isInstanceOf(TelegramDeliveryException.class);
-        verify(linkService).markBlocked(CLIENT_ID);
+        assertThatThrownBy(() -> channel.send(CLIENT_ID, CONTACT, MESSAGE, EVENT))
+                .isInstanceOf(TelegramDeliveryException.class);
+        verify(linkService).markBlocked(CLIENT_ID, CHAT_ID);
     }
 
     @Test
@@ -133,9 +141,9 @@ class TelegramChannelTest {
         activate();
         doThrow(new TelegramTransportException("sendMessage", FailureKind.CONNECTION, "ConnectException"))
                 .when(botApi)
-                .sendMessage(TOKEN, 555, TEXT);
+                .sendMessage(TOKEN, CHAT_ID, TEXT);
 
-        assertThatThrownBy(() -> channel.send(RECIPIENT, MESSAGE, EVENT))
+        assertThatThrownBy(() -> channel.send(CLIENT_ID, CONTACT, MESSAGE, EVENT))
                 .isInstanceOf(TelegramDeliveryException.class)
                 .hasCauseInstanceOf(TelegramTransportException.class);
     }
@@ -143,11 +151,11 @@ class TelegramChannelTest {
     @Test
     void send_shouldFailAndKeepInterruptFlag_whenInterruptedWhileWaiting() {
         activate();
-        doThrow(rateLimitedFor(1)).when(botApi).sendMessage(TOKEN, 555, TEXT);
+        doThrow(rateLimitedFor(1)).when(botApi).sendMessage(TOKEN, CHAT_ID, TEXT);
         Thread.currentThread().interrupt();
 
         try {
-            assertThatThrownBy(() -> channel.send(RECIPIENT, MESSAGE, EVENT))
+            assertThatThrownBy(() -> channel.send(CLIENT_ID, CONTACT, MESSAGE, EVENT))
                     .isInstanceOf(TelegramDeliveryException.class)
                     .hasMessageContaining("Interrupted");
             assertThat(Thread.currentThread().isInterrupted()).isTrue();

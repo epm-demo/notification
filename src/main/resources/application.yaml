@@ -63,7 +63,9 @@ logging:
 notification:
   aws:
     queue-name: ${NOTIFICATION_QUEUE_NAME:notification}
-    table-name: ${NOTIFICATION_TABLE_NAME:notification}
+    recipients-table: ${NOTIFICATION_RECIPIENTS_TABLE:notification-recipients}
+    telegram-codes-table: ${NOTIFICATION_TELEGRAM_CODES_TABLE:notification-telegram-codes}
+    inbox-table: ${NOTIFICATION_INBOX_TABLE:notification-inbox}
   consumer:
     enabled: ${NOTIFICATION_CONSUMER_ENABLED:true}
   locale: ${NOTIFICATION_LOCALE:en}
