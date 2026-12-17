@@ -10,7 +10,7 @@ Notification service: learns each client's name and email from `ClientChanged` e
 
 ## Delivery
 
-A notification goes only through the channel the client chose for its type; a type with no choice goes by email. There is no fallback to another channel. A failed send (no contact for the chosen channel, Telegram turned off, a blocked bot, a Telegram or SES error) is not acknowledged, so SQS redelivers the message after the visibility timeout (30 s) and moves it to the dead-letter queue after 10 receives. A Telegram chat that blocked the bot is marked `BLOCKED` and stops being offered as ready.
+A notification goes only through the channel the client chose for its type; a type with no choice goes by email. There is no fallback to another channel. A failed send (no contact for the chosen channel, Telegram turned off, a blocked bot, a Telegram or SES error) is not acknowledged, so SQS redelivers the message after the visibility timeout (30 s) and moves it to the dead-letter queue after 10 receives. A Telegram chat that blocked the bot is marked `BLOCKED` and stops being offered as ready; while the preferred contact is `BLOCKED` the notification is skipped without calling Telegram or any other channel, and the message is acknowledged.
 
 Delivery is at-least-once. Before a message is sent the event id is recorded in `notification-inbox`, so a redelivered event sends nothing twice. If the send fails the item is removed and the message is redelivered. A crash between the record and the send loses that notification. `notification.inbox.ttl` (default `P14D`) must outlast the queue retention and dead-letter redrive window.
 

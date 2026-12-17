@@ -1,5 +1,7 @@
 package com.platform.notification.service.notification;
 
+import com.platform.notification.entities.recipient.Channel;
+import com.platform.notification.entities.recipient.ChannelContact;
 import com.platform.notification.entities.recipient.Recipient;
 import com.platform.notification.logging.LogEvent;
 import com.platform.notification.repositories.InboxRepository;
@@ -72,6 +74,15 @@ public class NotificationDispatcher {
         var channel = recipient.preferredChannel(notification.kind());
         var contact = recipient.contactFor(channel)
                 .orElseThrow(() -> new MissingContactException(recipient.clientId(), channel));
+        if (contact.isDeliverable()) {
+            deliver(notification, recipient, event, channel, contact);
+        } else {
+            logUndeliverable(notification, event, channel);
+        }
+    }
+
+    private void deliver(Notification notification, Recipient recipient, EventReference event, Channel channel,
+            ChannelContact contact) {
         channelRegistry.channelFor(channel).send(recipient.clientId(), contact, notification.compose(texts), event);
         log.atInfo()
                 .addKeyValue("event", LogEvent.NOTIFICATION_SENT)
@@ -80,6 +91,16 @@ public class NotificationDispatcher {
                 .addKeyValue("clientId", notification.clientId())
                 .addKeyValue("channel", channel)
                 .log("Notification sent");
+    }
+
+    private static void logUndeliverable(Notification notification, EventReference event, Channel channel) {
+        log.atWarn()
+                .addKeyValue("event", LogEvent.NOTIFICATION_SKIPPED_UNDELIVERABLE_CONTACT)
+                .addKeyValue("eventId", event.eventId())
+                .addKeyValue("kind", notification.kind())
+                .addKeyValue("clientId", notification.clientId())
+                .addKeyValue("channel", channel)
+                .log("Notification skipped, the contact cannot be delivered to");
     }
 
     private static void logDuplicate(EventReference event) {

@@ -48,18 +48,32 @@ class TelegramDeliveryIT extends IntegrationTest {
     }
 
     @Test
-    void consume_shouldMarkChatBlockedAndRedeliverWithoutEmail_whenUserBlockedTheBot() {
+    void consume_shouldMarkChatBlockedAndSkipRedelivery_whenUserBlockedTheBot() {
         var client = linkedTelegramClient();
         turnTelegramOn(TOKEN);
         telegram.script("sendMessage", Reply.error(403, "Forbidden: bot was blocked by the user"));
 
         publishReportReady(client);
 
-        await().atMost(DELIVERY_TIMEOUT).until(() -> telegram.calls("sendMessage").size() == 2);
-        assertThat(telegramLinks.find(client.id())).get()
-                .extracting(TelegramContact::status)
-                .isEqualTo(LinkStatus.BLOCKED);
+        await().atMost(DELIVERY_TIMEOUT)
+                .until(() -> telegramLinks.find(client.id())
+                        .filter(contact -> contact.status() == LinkStatus.BLOCKED)
+                        .isPresent());
         assertNothingEmailedOnceDrained(client);
+        assertThat(telegram.calls("sendMessage")).hasSize(1);
+    }
+
+    @Test
+    void consume_shouldAcknowledgeWithoutCallingTelegramOrEmail_whenChatIsBlocked() {
+        var client = telegramClient();
+        telegramLinks.save(client.id(), new TelegramContact(client.chatId(), "Jane Doe", LinkStatus.BLOCKED,
+                Instant.now()));
+        turnTelegramOn(TOKEN);
+
+        publishReportReady(client);
+
+        assertNothingEmailedOnceDrained(client);
+        assertThat(telegram.calls("sendMessage")).isEmpty();
     }
 
     @Test
