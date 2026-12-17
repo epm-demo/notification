@@ -12,6 +12,11 @@ public record TelegramContact(long chatId, String chatName, LinkStatus status, I
     }
 
     @Override
+    public boolean isDeliverable() {
+        return status != LinkStatus.BLOCKED;
+    }
+
+    @Override
     public String toString() {
         return "TelegramContact[status=%s]".formatted(status);
     }

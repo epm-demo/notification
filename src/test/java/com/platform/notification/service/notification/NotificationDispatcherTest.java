@@ -45,6 +45,8 @@ class NotificationDispatcherTest {
     private static final String ADDRESS = "jane.doe@example.com";
     private static final EmailContact EMAIL = new EmailContact(ADDRESS);
     private static final TelegramContact TELEGRAM = new TelegramContact(555, "Jane", LinkStatus.LINKED, Instant.EPOCH);
+    private static final TelegramContact BLOCKED_TELEGRAM = new TelegramContact(555, "Jane", LinkStatus.BLOCKED,
+            Instant.EPOCH);
     private static final NotificationPreferences TELEGRAM_FOR_REJECTED = new NotificationPreferences(
             Map.of(NotificationKind.ORDER_REJECTED, Channel.TELEGRAM));
     private static final Recipient RECIPIENT = new Recipient(CLIENT_ID, "Acme", Map.of(Channel.EMAIL, EMAIL),
@@ -88,6 +90,32 @@ class NotificationDispatcherTest {
 
         verify(telegramChannel).send(CLIENT_ID, TELEGRAM, expectedMessage(), EVENT);
         verifyNoInteractions(emailChannel);
+    }
+
+    @Test
+    void dispatch_shouldSkipSendAndKeepEventRecord_whenPreferredContactIsBlocked() {
+        givenRecipient(
+                new Recipient(CLIENT_ID, "Acme", Map.of(Channel.EMAIL, EMAIL, Channel.TELEGRAM, BLOCKED_TELEGRAM),
+                        TELEGRAM_FOR_REJECTED));
+
+        dispatcher.dispatch(notification, EVENT);
+
+        verifyNoInteractions(channelRegistry, emailChannel, telegramChannel);
+        verify(inboxRepository, never()).forget(any());
+    }
+
+    @Test
+    void dispatch_shouldLogSkipWithEventAndClientId_whenPreferredContactIsBlocked(CapturedOutput output) {
+        givenRecipient(new Recipient(CLIENT_ID, "Acme", Map.of(Channel.TELEGRAM, BLOCKED_TELEGRAM),
+                TELEGRAM_FOR_REJECTED));
+
+        dispatcher.dispatch(notification, EVENT);
+
+        assertThat(output.getAll())
+                .contains("NOTIFICATION_SKIPPED_UNDELIVERABLE_CONTACT")
+                .contains(CLIENT_ID.toString())
+                .contains(EVENT_ID.toString())
+                .doesNotContain("NOTIFICATION_SENT");
     }
 
     @Test

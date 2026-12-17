@@ -117,7 +117,7 @@ class TelegramTokenLeakIT extends IntegrationTest {
                 Reply.delayed(Duration.ofSeconds(3)),
                 Reply.error(403, "Forbidden: bot was blocked by the user"));
         deliverReportByTelegram();
-        await().atMost(FAILURE_TIMEOUT).until(() -> telegram.calls("sendMessage").size() == 5);
+        await().atMost(FAILURE_TIMEOUT).until(() -> telegram.calls("sendMessage").size() == 4);
         awaitNotificationQueueDrained();
     }
 
