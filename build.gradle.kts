@@ -39,6 +39,7 @@ dependencies {
     implementation("io.awspring.cloud:spring-cloud-aws-starter-sqs")
     implementation("io.awspring.cloud:spring-cloud-aws-starter-dynamodb")
     implementation("software.amazon.awssdk:sesv2")
+    implementation("io.opentelemetry.instrumentation:opentelemetry-aws-sdk-2.2:2.34.0-alpha")
     implementation("software.amazon.awssdk:secretsmanager")
     implementation("io.github.resilience4j:resilience4j-retry:2.4.0")
     implementation("io.github.resilience4j:resilience4j-circuitbreaker:2.4.0")

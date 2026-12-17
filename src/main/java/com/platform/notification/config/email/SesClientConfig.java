@@ -1,5 +1,6 @@
 package com.platform.notification.config.email;
 
+import com.platform.notification.tracing.ParentSpanOnlyInterceptor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
@@ -16,11 +17,14 @@ public class SesClientConfig {
     public SesV2Client sesClient(
             EmailProperties properties,
             AwsRegionProvider regionProvider,
-            AwsCredentialsProvider credentialsProvider) {
+            AwsCredentialsProvider credentialsProvider,
+            ParentSpanOnlyInterceptor awsSdkTracingInterceptor) {
         var builder = SesV2Client.builder()
                 .region(regionProvider.getRegion())
                 .credentialsProvider(credentialsProvider)
-                .overrideConfiguration(timeoutsWithoutRetries(properties));
+                .overrideConfiguration(timeoutsWithoutRetries(properties).toBuilder()
+                        .addExecutionInterceptor(awsSdkTracingInterceptor)
+                        .build());
         properties.endpointOverride().ifPresent(builder::endpointOverride);
         return builder.build();
     }
