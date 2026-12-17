@@ -62,9 +62,10 @@ paths:
       operationId: getSettings
       summary: Get the caller's channel per notification type
       description: >
-        One item per type. `channel` is the channel a notification of that type
-        is delivered by now. `preferredChannel` is the stored choice; when it is
-        not ready, `fallback` is true and `channel` is EMAIL.
+        One item per type with the stored channel; EMAIL when nothing is stored.
+        A notification is sent only by that channel. When the channel cannot
+        deliver (for example the Telegram chat is unlinked or the bot is off),
+        the notification is retried and is not sent by another channel.
       responses:
         '200':
           description: The caller's settings
@@ -124,7 +125,10 @@ paths:
       tags: [Telegram]
       operationId: unlinkTelegram
       summary: Unlink the caller's Telegram chat
-      description: Stored settings stay as they are; Telegram types fall back to email.
+      description: >
+        Stored settings stay as they are. Notifications of types set to
+        TELEGRAM then fail and are not sent by email; link a chat again or set
+        those types to EMAIL.
       responses:
         '204':
           description: The chat is unlinked, or none was linked
@@ -139,7 +143,7 @@ paths:
       summary: Get a one-time code to link a Telegram chat
       description: >
         Returns a short code that links the chat it is sent from to the caller.
-        The code works once and expires; a new code replaces the previous one.
+        The code works once until `expiresAt`. Earlier codes stay valid until they expire.
       responses:
         '201':
           description: A new enrollment code
@@ -184,16 +188,12 @@ components:
           type: string
     Setting:
       type: object
-      required: [type, channel, preferredChannel, fallback]
+      required: [type, channel]
       properties:
         type:
           $ref: '#/components/schemas/NotificationType'
         channel:
           $ref: '#/components/schemas/ChannelCode'
-        preferredChannel:
-          $ref: '#/components/schemas/ChannelCode'
-        fallback:
-          type: boolean
     Settings:
       type: object
       required: [items]

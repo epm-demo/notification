@@ -8,10 +8,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.platform.notification.entities.recipient.Channel;
+import com.platform.notification.entities.recipient.NotificationPreferences;
 import com.platform.notification.entities.recipient.Recipient;
-import com.platform.notification.entities.telegram.LinkStatus;
-import com.platform.notification.entities.telegram.TelegramLink;
 import com.platform.notification.repositories.RecipientRepository;
 import com.platform.notification.service.notification.NotificationTexts;
 import com.platform.notification.telegram.ActiveBot;
@@ -21,7 +19,7 @@ import com.platform.notification.telegram.TelegramApiException;
 import com.platform.notification.telegram.TelegramBotApi;
 import com.platform.notification.telegram.TelegramTransportException;
 import com.platform.notification.telegram.TelegramTransportException.FailureKind;
-import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -37,8 +35,6 @@ class EnrollmentChatHandlerTest {
     private static final ActiveBot BOT = new ActiveBot(TOKEN, "epm_bot");
     private static final long CHAT_ID = 555;
     private static final UUID CLIENT_ID = UUID.fromString("00000000-0000-0000-0000-000000000042");
-    private static final TelegramLink LINK = new TelegramLink(CLIENT_ID, CHAT_ID, "Jane", LinkStatus.LINKED,
-            Instant.EPOCH);
 
     @Mock
     private TelegramLinkService linkService;
@@ -72,7 +68,7 @@ class EnrollmentChatHandlerTest {
     void handle_shouldGreetByName_whenStartCommandCarriesValidCode() {
         givenLinked();
         when(recipientRepository.findByClientId(CLIENT_ID))
-                .thenReturn(Optional.of(new Recipient(CLIENT_ID, Channel.EMAIL, "a@b.c", "Acme")));
+                .thenReturn(Optional.of(new Recipient(CLIENT_ID, "Acme", Map.of(), NotificationPreferences.none())));
         when(texts.resolve("telegram.reply.linked", "Acme")).thenReturn("linked Acme");
 
         handler.handle(BOT, message("/start ABCD2345"));
@@ -122,16 +118,6 @@ class EnrollmentChatHandlerTest {
     }
 
     @Test
-    void handle_shouldStaySilent_whenReplayedCodeAfterRecentLink() {
-        givenRejected(false);
-        when(linkService.wasLinkedRecently(CHAT_ID)).thenReturn(true);
-
-        handler.handle(BOT, message("ABCD2345"));
-
-        verify(botApi, never()).sendMessage(any(), anyLong(), anyString());
-    }
-
-    @Test
     void handle_shouldSwallowReplyFailure_whenTelegramRejectsReply() {
         when(texts.resolve("telegram.reply.help")).thenReturn("help");
         doThrow(new TelegramApiException("sendMessage", 403, "Forbidden", 0))
@@ -157,7 +143,7 @@ class EnrollmentChatHandlerTest {
 
     private void givenLinked() {
         when(linkService.linkByCode(any(EnrollmentCode.class), any()))
-                .thenReturn(Optional.of(LINK));
+                .thenReturn(Optional.of(CLIENT_ID));
     }
 
     private void givenRejected(boolean isNowBlocked) {

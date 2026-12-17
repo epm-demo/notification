@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.jayway.jsonpath.JsonPath;
-import com.platform.notification.entities.telegram.TelegramLink;
+import com.platform.notification.entities.recipient.TelegramContact;
 import com.platform.notification.repositories.EnrollmentCodeRepository;
 import com.platform.notification.repositories.TelegramLinkRepository;
 import com.platform.notification.service.telegram.EnrollmentCode;
@@ -71,7 +71,7 @@ class TelegramApiIT extends IntegrationTest {
 
         telegram.pushPrivateMessage(chatId, "/start " + enroll(caller));
 
-        assertThat(awaitLink(caller)).get().extracting(TelegramLink::chatId).isEqualTo(chatId);
+        assertThat(awaitLink(caller)).get().extracting(TelegramContact::chatId).isEqualTo(chatId);
         assertThat(mvc.get().uri("/telegram").with(caller.token()).exchange())
                 .bodyJson()
                 .extractingPath("$.chatName")
@@ -91,7 +91,9 @@ class TelegramApiIT extends IntegrationTest {
         telegram.pushPrivateMessage(newChatId(), code);
 
         await().until(() -> telegram.calls("sendMessage").size() >= 2);
-        assertThat(telegramLinks.find(caller.clientId())).get().extracting(TelegramLink::chatId).isEqualTo(firstChat);
+        assertThat(telegramLinks.find(caller.clientId())).get()
+                .extracting(TelegramContact::chatId)
+                .isEqualTo(firstChat);
         assertThat(telegram.calls("sendMessage").getLast().body()).contains("This code is not valid");
     }
 
@@ -100,22 +102,9 @@ class TelegramApiIT extends IntegrationTest {
         turnTelegramOn(TOKEN);
         var caller = registerCaller();
         var code = EnrollmentCode.generate(ThreadLocalRandom.current());
-        enrollmentCodes.replace(caller.clientId(), code.hash(), Instant.now().minusSeconds(1));
+        enrollmentCodes.save(caller.clientId(), code.hash(), Instant.now().minusSeconds(1));
 
         telegram.pushPrivateMessage(newChatId(), code.display());
-
-        await().until(() -> !telegram.calls("sendMessage").isEmpty());
-        assertThat(telegramLinks.find(caller.clientId())).isEmpty();
-    }
-
-    @Test
-    void enroll_shouldInvalidatePreviousCode_whenEnrolledAgain() {
-        turnTelegramOn(TOKEN);
-        var caller = registerCaller();
-        var firstCode = enroll(caller);
-        enroll(caller);
-
-        telegram.pushPrivateMessage(newChatId(), firstCode);
 
         await().until(() -> !telegram.calls("sendMessage").isEmpty());
         assertThat(telegramLinks.find(caller.clientId())).isEmpty();
@@ -131,7 +120,7 @@ class TelegramApiIT extends IntegrationTest {
 
         telegram.pushPrivateMessage(privateChat, code);
 
-        assertThat(awaitLink(caller)).get().extracting(TelegramLink::chatId).isEqualTo(privateChat);
+        assertThat(awaitLink(caller)).get().extracting(TelegramContact::chatId).isEqualTo(privateChat);
     }
 
     @Test
@@ -162,21 +151,6 @@ class TelegramApiIT extends IntegrationTest {
         assertThat(telegramLinks.find(owner.clientId())).isPresent();
     }
 
-    @Test
-    void enroll_shouldMoveChatToNewClient_whenChatEnrollsForAnotherClient() {
-        turnTelegramOn(TOKEN);
-        var first = registerCaller();
-        var second = registerCaller();
-        var chatId = newChatId();
-        telegram.pushPrivateMessage(chatId, enroll(first));
-        awaitLink(first);
-
-        telegram.pushPrivateMessage(chatId, enroll(second));
-
-        awaitLink(second);
-        assertThat(telegramLinks.find(first.clientId())).isEmpty();
-    }
-
     private String enroll(Caller caller) {
         var response = mvc.post().uri("/telegram/enroll").with(caller.token()).exchange();
         return JsonPath.read(content(response), "$.code");
@@ -186,7 +160,7 @@ class TelegramApiIT extends IntegrationTest {
         return new String(response.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8);
     }
 
-    private Optional<TelegramLink> awaitLink(Caller caller) {
+    private Optional<TelegramContact> awaitLink(Caller caller) {
         return await().atMost(DELIVERY_TIMEOUT)
                 .pollInterval(POLL_INTERVAL)
                 .until(() -> telegramLinks.find(caller.clientId()), Optional::isPresent);

@@ -2,7 +2,7 @@ package com.platform.notification.service.telegram;
 
 import com.platform.notification.dto.EnrollmentDto;
 import com.platform.notification.dto.TelegramStateDto;
-import com.platform.notification.entities.telegram.TelegramLink;
+import com.platform.notification.entities.recipient.TelegramContact;
 import com.platform.notification.repositories.EnrollmentCodeRepository;
 import com.platform.notification.service.exceptions.TelegramUnavailableException;
 import com.platform.notification.telegram.ActiveBot;
@@ -29,7 +29,7 @@ public class TelegramEnrollmentService {
 
     public TelegramStateDto state(UUID clientId) {
         var bot = telegramBot.active();
-        var link = linkService.find(clientId).filter(TelegramLink::isLinked);
+        var link = linkService.find(clientId).filter(TelegramContact::isLinked);
         var state = new TelegramStateDto(bot.isPresent(), link.isPresent());
         bot.ifPresent(active -> state.botUsername(active.username()).botLink(active.link()));
         link.ifPresent(linked -> state.chatName(linked.chatName()).linkedAt(linked.linkedAt()));
@@ -40,7 +40,7 @@ public class TelegramEnrollmentService {
         var bot = telegramBot.active().orElseThrow(TelegramUnavailableException::new);
         var code = EnrollmentCode.generate(random);
         var expiresAt = clock.instant().plus(CODE_LIFETIME);
-        codeRepository.replace(clientId, code.hash(), expiresAt);
+        codeRepository.save(clientId, code.hash(), expiresAt);
         return toEnrollment(bot, code, expiresAt);
     }
 

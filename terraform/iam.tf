@@ -59,9 +59,27 @@ data "aws_iam_policy_document" "task" {
   }
 
   statement {
-    sid       = "UseRecipientsAndInbox"
-    actions   = ["dynamodb:PutItem", "dynamodb:DeleteItem", "dynamodb:Query"]
-    resources = [aws_dynamodb_table.notification.arn]
+    sid       = "UseRecipients"
+    actions   = ["dynamodb:GetItem", "dynamodb:UpdateItem"]
+    resources = [aws_dynamodb_table.recipients.arn]
+  }
+
+  statement {
+    sid       = "FindRecipientsBySubject"
+    actions   = ["dynamodb:Query"]
+    resources = ["${aws_dynamodb_table.recipients.arn}/index/*"]
+  }
+
+  statement {
+    sid       = "UseTelegramCodes"
+    actions   = ["dynamodb:PutItem", "dynamodb:DeleteItem"]
+    resources = [aws_dynamodb_table.telegram_codes.arn]
+  }
+
+  statement {
+    sid       = "UseInbox"
+    actions   = ["dynamodb:PutItem", "dynamodb:DeleteItem"]
+    resources = [aws_dynamodb_table.inbox.arn]
   }
 
   statement {

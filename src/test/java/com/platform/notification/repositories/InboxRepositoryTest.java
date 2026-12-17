@@ -9,7 +9,9 @@ import static org.mockito.Mockito.when;
 import com.platform.notification.config.InboxProperties;
 import com.platform.notification.config.messaging.AwsProperties;
 import java.time.Duration;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -30,10 +32,10 @@ import software.amazon.awssdk.services.dynamodb.model.PutItemRequest;
 @ExtendWith(MockitoExtension.class)
 class InboxRepositoryTest {
 
-    private static final String TABLE_NAME = "notification";
+    private static final String TABLE_NAME = "notification-inbox";
     private static final Duration TTL = Duration.ofDays(14);
+    private static final Instant NOW = Instant.parse("2026-03-01T10:15:30Z");
     private static final UUID EVENT_ID = UUID.fromString("8c4e2a1f-6b3d-4f5e-9a7c-1d2e3f4a5b6c");
-    private static final String INBOX_KEY = "event#" + EVENT_ID;
 
     @Mock
     private DynamoDbClient dynamoDb;
@@ -48,8 +50,8 @@ class InboxRepositoryTest {
 
     @BeforeEach
     void setUp() {
-        repository = new InboxRepository(dynamoDb, new AwsProperties("queue", TABLE_NAME),
-                new InboxProperties(TTL));
+        repository = new InboxRepository(dynamoDb, new AwsProperties("queue", "recipients", "codes", TABLE_NAME),
+                new InboxProperties(TTL), Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
@@ -60,13 +62,12 @@ class InboxRepositoryTest {
     }
 
     @Test
-    void recordIfAbsent_shouldPutInboxKeyIntoNotificationTable_whenCalled() {
+    void recordIfAbsent_shouldPutEventIdIntoInboxTable_whenCalled() {
         var request = recordAndCapturePut();
 
         assertThat(request.tableName()).isEqualTo(TABLE_NAME);
         assertThat(request.item())
-                .containsEntry("clientId", AttributeValue.fromS(INBOX_KEY))
-                .containsEntry("channel", AttributeValue.fromS("INBOX"))
+                .containsEntry("eventId", AttributeValue.fromS(EVENT_ID.toString()))
                 .containsEntry("eventType", AttributeValue.fromS("OrderAccepted"));
     }
 
@@ -74,20 +75,16 @@ class InboxRepositoryTest {
     void recordIfAbsent_shouldPutOnlyWhenKeyIsAbsent_whenCalled() {
         var request = recordAndCapturePut();
 
-        assertThat(request.conditionExpression()).isEqualTo("attribute_not_exists(clientId)");
+        assertThat(request.conditionExpression()).isEqualTo("attribute_not_exists(eventId)");
     }
 
     @Test
     void recordIfAbsent_shouldStoreExpiryAsEpochSecondsTtlAfterReceipt_whenCalled() {
-        var before = Instant.now();
         var request = recordAndCapturePut();
-        var after = Instant.now();
 
-        var receivedAt = Instant.parse(request.item().get("receivedAt").s());
-        var expiresAt = Long.parseLong(request.item().get("expiresAt").n());
-        assertThat(receivedAt).isBetween(before, after);
-        assertThat(expiresAt).isEqualTo(receivedAt.plus(TTL).getEpochSecond())
-                .isBetween(before.plus(TTL).getEpochSecond(), after.plus(TTL).getEpochSecond());
+        assertThat(Instant.parse(request.item().get("receivedAt").s())).isEqualTo(NOW);
+        assertThat(Long.parseLong(request.item().get("expiresAt").n()))
+                .isEqualTo(NOW.plus(TTL).getEpochSecond());
     }
 
     @Test
@@ -115,9 +112,7 @@ class InboxRepositoryTest {
         verify(dynamoDb).deleteItem(deleteCaptor.capture());
         var request = build(deleteCaptor.getValue(), DeleteItemRequest.builder()).build();
         assertThat(request.tableName()).isEqualTo(TABLE_NAME);
-        assertThat(request.key()).isEqualTo(Map.of(
-                "clientId", AttributeValue.fromS(INBOX_KEY),
-                "channel", AttributeValue.fromS("INBOX")));
+        assertThat(request.key()).isEqualTo(Map.of("eventId", AttributeValue.fromS(EVENT_ID.toString())));
     }
 
     @Test

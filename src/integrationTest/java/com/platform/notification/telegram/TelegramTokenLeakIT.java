@@ -6,8 +6,9 @@ import static org.awaitility.Awaitility.await;
 
 import com.platform.notification.config.telegram.TelegramProperties;
 import com.platform.notification.entities.recipient.Channel;
+import com.platform.notification.entities.recipient.NotificationPreferences;
+import com.platform.notification.entities.recipient.TelegramContact;
 import com.platform.notification.entities.telegram.LinkStatus;
-import com.platform.notification.entities.telegram.TelegramLink;
 import com.platform.notification.repositories.PreferencesRepository;
 import com.platform.notification.repositories.TelegramLinkRepository;
 import com.platform.notification.service.notification.NotificationKind;
@@ -23,8 +24,8 @@ import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.regex.Pattern;
@@ -115,12 +116,9 @@ class TelegramTokenLeakIT extends IntegrationTest {
                 Reply.error(500, "Internal Server Error"),
                 Reply.delayed(Duration.ofSeconds(3)),
                 Reply.error(403, "Forbidden: bot was blocked by the user"));
-        var address = deliverReportByTelegram();
-        await().atMost(FAILURE_TIMEOUT).until(() -> !emails.sentTo(address).isEmpty());
-        var slowAddress = deliverReportByTelegram();
-        await().atMost(FAILURE_TIMEOUT).until(() -> !emails.sentTo(slowAddress).isEmpty());
-        var blockedAddress = deliverReportByTelegram();
-        await().atMost(FAILURE_TIMEOUT).until(() -> !emails.sentTo(blockedAddress).isEmpty());
+        deliverReportByTelegram();
+        await().atMost(FAILURE_TIMEOUT).until(() -> telegram.calls("sendMessage").size() == 5);
+        awaitNotificationQueueDrained();
     }
 
     private void callDeadAndSlowEndpoints() throws IOException {
@@ -136,20 +134,15 @@ class TelegramTokenLeakIT extends IntegrationTest {
         assertThat(failures).doesNotContainNull();
     }
 
-    private String deliverReportByTelegram() {
+    private void deliverReportByTelegram() {
         var clientId = UUID.randomUUID();
-        var address = EventMessages.uniqueAddress(clientId.toString());
-        putEmailRecipient(clientId.toString(), address);
-        telegramLinks.save(new TelegramLink(clientId, ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE),
+        putEmailRecipient(clientId.toString(), EventMessages.uniqueAddress(clientId.toString()));
+        telegramLinks.save(clientId, new TelegramContact(ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE),
                 "Jane Doe", LinkStatus.LINKED, Instant.now()));
-        var choices = new EnumMap<NotificationKind, Channel>(NotificationKind.class);
-        for (var kind : NotificationKind.values()) {
-            choices.put(kind, Channel.TELEGRAM);
-        }
-        preferences.save(clientId, choices, Instant.now());
+        preferences.save(clientId,
+                new NotificationPreferences(Map.of(NotificationKind.REPORT_READY, Channel.TELEGRAM)));
         bus.publish("ReportReady", EventMessages.envelope("ReportReady",
                 EventMessages.reportReadyPayload(clientId.toString())));
-        return address;
     }
 
     private TelegramBotApi botApiAt(URI baseUrl) {

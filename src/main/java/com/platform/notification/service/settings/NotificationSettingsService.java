@@ -13,17 +13,16 @@ import com.platform.notification.dto.SettingDto;
 import com.platform.notification.dto.SettingsDto;
 import com.platform.notification.dto.SettingsUpdateDto;
 import com.platform.notification.entities.recipient.Channel;
+import com.platform.notification.entities.recipient.NotificationPreferences;
 import com.platform.notification.repositories.PreferencesRepository;
 import com.platform.notification.service.exceptions.ChannelNotReadyException;
 import com.platform.notification.service.exceptions.InvalidSettingsException;
 import com.platform.notification.service.notification.NotificationKind;
-import java.time.Clock;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -35,7 +34,6 @@ public class NotificationSettingsService {
     private final PreferencesRepository preferencesRepository;
     private final ChannelReadiness readiness;
     private final DisplayNames displayNames;
-    private final Clock clock;
 
     public List<NotificationTypeOptionDto> types() {
         return Arrays.stream(NotificationKind.values())
@@ -51,12 +49,7 @@ public class NotificationSettingsService {
     }
 
     public SettingsDto settings(UUID clientId) {
-        var preferred = preferencesRepository.find(clientId);
-        var ready = readiness.readyChannels(clientId);
-        var items = Arrays.stream(NotificationKind.values())
-                .map(kind -> setting(kind, preferred.getOrDefault(kind, Channel.EMAIL), ready))
-                .toList();
-        return new SettingsDto(items);
+        return toSettings(preferencesRepository.find(clientId));
     }
 
     public SettingsDto replace(UUID clientId, SettingsUpdateDto update) {
@@ -65,13 +58,15 @@ public class NotificationSettingsService {
         choices.values().stream().filter(channel -> !ready.contains(channel)).findFirst().ifPresent(channel -> {
             throw new ChannelNotReadyException(channel);
         });
-        preferencesRepository.save(clientId, choices, clock.instant());
-        return settings(clientId);
+        var preferences = new NotificationPreferences(choices);
+        preferencesRepository.save(clientId, preferences);
+        return toSettings(preferences);
     }
 
-    private static SettingDto setting(NotificationKind kind, Channel preferred, Set<Channel> ready) {
-        var effective = ready.contains(preferred) ? preferred : Channel.EMAIL;
-        return new SettingDto(typeCode(kind), channelCode(effective), channelCode(preferred), effective != preferred);
+    private static SettingsDto toSettings(NotificationPreferences preferences) {
+        return new SettingsDto(Arrays.stream(NotificationKind.values())
+                .map(kind -> new SettingDto(typeCode(kind), channelCode(preferences.channelFor(kind))))
+                .toList());
     }
 
     private static Map<NotificationKind, Channel> toChoices(List<SettingChoiceDto> items) {

@@ -2,14 +2,13 @@ package com.platform.notification.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.platform.notification.entities.recipient.TelegramContact;
 import com.platform.notification.entities.telegram.LinkStatus;
-import com.platform.notification.entities.telegram.TelegramLink;
 import com.platform.notification.repositories.LoginLinkRepository;
 import com.platform.notification.repositories.TelegramLinkRepository;
 import com.platform.notification.support.Caller;
 import com.platform.notification.support.IntegrationTest;
 import java.time.Instant;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.Test;
@@ -113,9 +112,9 @@ class SettingsApiIT extends IntegrationTest {
 
         assertThat(response).hasStatusOk().bodyJson().isStrictlyEqualTo("""
                 {"items":[\
-                {"type":"ORDER_ACCEPTED","channel":"EMAIL","preferredChannel":"EMAIL","fallback":false},\
-                {"type":"ORDER_REJECTED","channel":"EMAIL","preferredChannel":"EMAIL","fallback":false},\
-                {"type":"REPORT_READY","channel":"EMAIL","preferredChannel":"EMAIL","fallback":false}]}""");
+                {"type":"ORDER_ACCEPTED","channel":"EMAIL"},\
+                {"type":"ORDER_REJECTED","channel":"EMAIL"},\
+                {"type":"REPORT_READY","channel":"EMAIL"}]}""");
     }
 
     @Test
@@ -130,7 +129,7 @@ class SettingsApiIT extends IntegrationTest {
                 .isEqualTo("urn:epm-demo:notification:problem:channel-not-ready");
         assertThat(mvc.get().uri("/settings").with(caller.token()).exchange())
                 .bodyJson()
-                .extractingPath("$.items[0].preferredChannel")
+                .extractingPath("$.items[0].channel")
                 .isEqualTo("EMAIL");
     }
 
@@ -146,7 +145,7 @@ class SettingsApiIT extends IntegrationTest {
     }
 
     @Test
-    void settings_shouldReportFallback_whenPreferredTelegramStopsBeingReady() {
+    void settings_shouldReturnStoredChannel_whenStoredTelegramStopsBeingReady() {
         var caller = registerCaller();
         linkChat(caller);
         turnTelegramOn("100200300:FAKE-token-for-tests");
@@ -156,12 +155,7 @@ class SettingsApiIT extends IntegrationTest {
 
         var response = mvc.get().uri("/settings").with(caller.token()).exchange();
 
-        assertThat(response).hasStatusOk()
-                .bodyJson()
-                .extractingPath("$.items[0]")
-                .isEqualTo(Map.of(
-                        "type", "ORDER_ACCEPTED", "channel", "EMAIL", "preferredChannel", "TELEGRAM", "fallback",
-                        true));
+        assertThat(response).hasStatusOk().bodyJson().extractingPath("$.items[0].channel").isEqualTo("TELEGRAM");
     }
 
     @Test
@@ -219,7 +213,7 @@ class SettingsApiIT extends IntegrationTest {
 
         assertThat(mvc.get().uri("/settings").with(other.token()).exchange())
                 .bodyJson()
-                .extractingPath("$.items[0].preferredChannel")
+                .extractingPath("$.items[0].channel")
                 .isEqualTo("EMAIL");
     }
 
@@ -241,6 +235,7 @@ class SettingsApiIT extends IntegrationTest {
 
     private void linkChat(Caller caller) {
         var chatId = ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE);
-        telegramLinks.save(new TelegramLink(caller.clientId(), chatId, "Jane Doe", LinkStatus.LINKED, Instant.now()));
+        telegramLinks.save(caller.clientId(),
+                new TelegramContact(chatId, "Jane Doe", LinkStatus.LINKED, Instant.now()));
     }
 }

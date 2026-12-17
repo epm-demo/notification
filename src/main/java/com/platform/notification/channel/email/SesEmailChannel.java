@@ -2,7 +2,8 @@ package com.platform.notification.channel.email;
 
 import com.platform.notification.config.email.EmailProperties;
 import com.platform.notification.entities.recipient.Channel;
-import com.platform.notification.entities.recipient.Recipient;
+import com.platform.notification.entities.recipient.ChannelContact;
+import com.platform.notification.entities.recipient.EmailContact;
 import com.platform.notification.logging.LogEvent;
 import com.platform.notification.service.channel.NotificationChannel;
 import com.platform.notification.service.notification.NotificationMessage;
@@ -10,6 +11,7 @@ import com.platform.notification.service.payload.EventReference;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.retry.Retry;
 import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -35,36 +37,36 @@ public class SesEmailChannel implements NotificationChannel {
     }
 
     @Override
-    public void send(Recipient recipient, NotificationMessage message, EventReference event) {
-        var request = toRequest(recipient, message);
+    public void send(UUID clientId, ChannelContact contact, NotificationMessage message, EventReference event) {
+        var request = toRequest(EmailContact.class.cast(contact), message);
         var attempts = new AtomicInteger();
         Runnable guardedSend = Retry.decorateRunnable(emailRetry,
                 CircuitBreaker.decorateRunnable(emailCircuitBreaker, () -> {
-                    logAttempt(recipient, event, attempts.incrementAndGet());
+                    logAttempt(clientId, event, attempts.incrementAndGet());
                     sesClient.sendEmail(request);
                 }));
         try {
             guardedSend.run();
         } catch (SesV2Exception e) {
-            throw new EmailSendFailedException(recipient.clientId(), e);
+            throw new EmailSendFailedException(clientId, e);
         }
     }
 
-    private void logAttempt(Recipient recipient, EventReference event, int attempt) {
+    private void logAttempt(UUID clientId, EventReference event, int attempt) {
         log.atInfo()
                 .addKeyValue("event", LogEvent.EMAIL_SEND_ATTEMPT)
                 .addKeyValue("eventId", event.eventId())
                 .addKeyValue("eventType", event.eventType())
-                .addKeyValue("clientId", recipient.clientId())
+                .addKeyValue("clientId", clientId)
                 .addKeyValue("channel", channel())
                 .addKeyValue("attempt", attempt)
                 .log("Sending email");
     }
 
-    private SendEmailRequest toRequest(Recipient recipient, NotificationMessage message) {
+    private SendEmailRequest toRequest(EmailContact email, NotificationMessage message) {
         return SendEmailRequest.builder()
                 .fromEmailAddress(emailProperties.sender())
-                .destination(destination -> destination.toAddresses(recipient.address()))
+                .destination(destination -> destination.toAddresses(email.address()))
                 .content(content -> content.simple(simple -> simple
                         .subject(text(message.subject()))
                         .body(body -> body.text(text(message.body())))))
