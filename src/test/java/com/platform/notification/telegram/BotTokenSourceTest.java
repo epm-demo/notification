@@ -34,7 +34,8 @@ class BotTokenSourceTest {
     void setUp() {
         var properties = new TelegramProperties("epm-demo/telegram-bot-token", "",
                 URI.create("https://api.telegram.org"),
-                Duration.ofMinutes(5), Duration.ofSeconds(20), Duration.ofSeconds(10));
+                Duration.ofMinutes(5), Duration.ofSeconds(20), Duration.ofSeconds(10),
+                new TelegramProperties.CircuitBreakerSettings(50, 10, 5, Duration.ofSeconds(30), 2));
         tokenSource = new BotTokenSource(secretsManager, properties);
     }
 

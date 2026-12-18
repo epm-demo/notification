@@ -14,10 +14,12 @@ import com.platform.notification.support.EventMessages;
 import com.platform.notification.support.FakeTelegram.Reply;
 import com.platform.notification.support.IntegrationTest;
 import com.platform.notification.support.LogLines;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,6 +36,14 @@ class TelegramDeliveryIT extends IntegrationTest {
 
     @Autowired
     private TelegramLinkRepository telegramLinks;
+
+    @Autowired
+    private CircuitBreaker telegramCircuitBreaker;
+
+    @AfterEach
+    void closeCircuit() {
+        telegramCircuitBreaker.reset();
+    }
 
     @Test
     void consume_shouldSendByTelegram_whenTelegramPreferredAndLinked() {
@@ -99,6 +109,36 @@ class TelegramDeliveryIT extends IntegrationTest {
 
         await().atMost(DELIVERY_TIMEOUT).until(() -> !telegram.calls("sendMessage").isEmpty());
         assertNothingEmailedOnceDrained(client);
+    }
+
+    @Test
+    void consume_shouldRedeliverWithoutCallingTelegramOrEmail_whenCircuitIsOpen(CapturedOutput output) {
+        var client = linkedTelegramClient();
+        turnTelegramOn(TOKEN);
+        telegramCircuitBreaker.transitionToForcedOpenState();
+
+        publishReportReady(client);
+        awaitRepeatedFailure(output, "CallNotPermittedException");
+        var callsWhileOpen = telegram.calls("sendMessage").size();
+        telegramCircuitBreaker.transitionToClosedState();
+
+        await().atMost(DELIVERY_TIMEOUT).until(() -> !telegram.calls("sendMessage").isEmpty());
+        assertThat(callsWhileOpen).isZero();
+        assertNothingEmailedOnceDrained(client);
+    }
+
+    @Test
+    void consume_shouldAcknowledgeBlockedChatWithoutCallingTelegram_whenCircuitIsOpen() {
+        var client = telegramClient();
+        telegramLinks.save(client.id(), new TelegramContact(client.chatId(), "Jane Doe", LinkStatus.BLOCKED,
+                Instant.now()));
+        turnTelegramOn(TOKEN);
+        telegramCircuitBreaker.transitionToForcedOpenState();
+
+        publishReportReady(client);
+
+        assertNothingEmailedOnceDrained(client);
+        assertThat(telegram.calls("sendMessage")).isEmpty();
     }
 
     private void publishReportReady(TelegramClient client) {

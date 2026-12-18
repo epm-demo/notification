@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.Mockito.doThrow;
 
 import com.platform.notification.service.exceptions.RecipientNotFoundException;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Named;
@@ -60,7 +62,9 @@ class EventQueueListenerTest {
         return Stream.of(
                 Named.of("unprocessable", new UnprocessableEventException("Unknown event type Strange")),
                 Named.of("recipient not found", new RecipientNotFoundException(CLIENT_ID)),
-                Named.of("unexpected", new IllegalStateException("database down")));
+                Named.of("unexpected", new IllegalStateException("database down")),
+                Named.of("telegram circuit open", CallNotPermittedException.createCallNotPermittedException(
+                        CircuitBreaker.ofDefaults("telegram"))));
     }
 
     private static JacksonException parseFailure(String body) {
