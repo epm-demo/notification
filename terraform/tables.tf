@@ -18,6 +18,10 @@ resource "aws_dynamodb_table" "recipients" {
     hash_key        = "subjectId"
     projection_type = "KEYS_ONLY"
   }
+
+  point_in_time_recovery {
+    enabled = true
+  }
 }
 
 resource "aws_dynamodb_table" "telegram_codes" {
@@ -34,6 +38,10 @@ resource "aws_dynamodb_table" "telegram_codes" {
     attribute_name = "expiresAt"
     enabled        = true
   }
+
+  point_in_time_recovery {
+    enabled = true
+  }
 }
 
 resource "aws_dynamodb_table" "inbox" {
@@ -49,5 +57,9 @@ resource "aws_dynamodb_table" "inbox" {
   ttl {
     attribute_name = "expiresAt"
     enabled        = true
+  }
+
+  point_in_time_recovery {
+    enabled = true
   }
 }

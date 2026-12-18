@@ -147,7 +147,7 @@ class TelegramTokenLeakIT extends IntegrationTest {
 
     private TelegramBotApi botApiAt(URI baseUrl) {
         var shortTimeouts = new TelegramProperties(properties.secretId(), properties.secretsEndpoint(), baseUrl,
-                properties.tokenRefresh(), Duration.ofSeconds(1), Duration.ofSeconds(1));
+                properties.tokenRefresh(), Duration.ofSeconds(1), Duration.ofSeconds(1), properties.circuitBreaker());
         return new TelegramBotApi(new TelegramHttpTransport(shortTimeouts, jsonMapper), shortTimeouts);
     }
 

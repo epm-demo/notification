@@ -22,6 +22,7 @@ import com.platform.notification.telegram.TelegramBot;
 import com.platform.notification.telegram.TelegramBotApi;
 import com.platform.notification.telegram.TelegramTransportException;
 import com.platform.notification.telegram.TelegramTransportException.FailureKind;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -57,7 +58,7 @@ class TelegramChannelTest {
 
     @BeforeEach
     void setUp() {
-        channel = new TelegramChannel(telegramBot, botApi, linkService);
+        channel = new TelegramChannel(telegramBot, botApi, linkService, CircuitBreaker.ofDefaults("telegram"));
     }
 
     @Test

@@ -12,6 +12,7 @@ import com.platform.notification.telegram.TelegramApiException;
 import com.platform.notification.telegram.TelegramBot;
 import com.platform.notification.telegram.TelegramBotApi;
 import com.platform.notification.telegram.TelegramTransportException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.time.Duration;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +28,7 @@ public class TelegramChannel implements NotificationChannel {
     private final TelegramBot telegramBot;
     private final TelegramBotApi botApi;
     private final TelegramLinkService linkService;
+    private final CircuitBreaker telegramCircuitBreaker;
 
     @Override
     public Channel channel() {
@@ -42,7 +44,8 @@ public class TelegramChannel implements NotificationChannel {
             throw new TelegramDeliveryException("The message is longer than Telegram allows");
         }
         try {
-            sendRetryingOnceWhenBrieflyLimited(bot, chatId, text);
+            telegramCircuitBreaker.executeRunnable(
+                    () -> sendRetryingOnceWhenBrieflyLimited(bot, chatId, text));
         } catch (TelegramApiException e) {
             if (e.isChatUnreachable()) {
                 linkService.markBlocked(clientId, chatId);
