@@ -2,6 +2,7 @@ package com.platform.notification.channel.telegram;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -9,12 +10,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.platform.notification.config.telegram.TelegramResilienceConfig;
 import com.platform.notification.entities.recipient.Channel;
 import com.platform.notification.entities.recipient.TelegramContact;
 import com.platform.notification.entities.telegram.LinkStatus;
 import com.platform.notification.service.notification.NotificationMessage;
 import com.platform.notification.service.payload.EventReference;
 import com.platform.notification.service.telegram.TelegramLinkService;
+import com.platform.notification.support.TelegramFixtures;
 import com.platform.notification.telegram.ActiveBot;
 import com.platform.notification.telegram.BotToken;
 import com.platform.notification.telegram.TelegramApiException;
@@ -22,13 +25,18 @@ import com.platform.notification.telegram.TelegramBot;
 import com.platform.notification.telegram.TelegramBotApi;
 import com.platform.notification.telegram.TelegramTransportException;
 import com.platform.notification.telegram.TelegramTransportException.FailureKind;
-import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -44,6 +52,7 @@ class TelegramChannelTest {
             "Order 7 is accepted.");
     private static final EventReference EVENT = new EventReference(UUID.randomUUID(), "OrderAccepted");
     private static final String TEXT = "Order accepted\n\nOrder 7 is accepted.";
+    private static final int PAST_THE_WINDOW = TelegramFixtures.SLIDING_WINDOW * 2;
 
     @Mock
     private TelegramBotApi botApi;
@@ -58,7 +67,8 @@ class TelegramChannelTest {
 
     @BeforeEach
     void setUp() {
-        channel = new TelegramChannel(telegramBot, botApi, linkService, CircuitBreaker.ofDefaults("telegram"));
+        var circuitBreaker = new TelegramResilienceConfig().telegramCircuitBreaker(TelegramFixtures.properties());
+        channel = new TelegramChannel(telegramBot, botApi, linkService, circuitBreaker);
     }
 
     @Test
@@ -163,6 +173,84 @@ class TelegramChannelTest {
         } finally {
             Thread.interrupted();
         }
+    }
+
+    @ParameterizedTest
+    @MethodSource("transientFailures")
+    void send_shouldFailWithoutCallingTelegram_whenTransientFailuresOpenTheCircuit(RuntimeException failure) {
+        activate();
+        doThrow(failure).when(botApi).sendMessage(TOKEN, CHAT_ID, TEXT);
+        sendRepeatedly(TelegramFixtures.MINIMUM_CALLS);
+
+        assertThatThrownBy(() -> channel.send(CLIENT_ID, CONTACT, MESSAGE, EVENT))
+                .isInstanceOf(CallNotPermittedException.class);
+
+        verify(botApi, times(TelegramFixtures.MINIMUM_CALLS)).sendMessage(TOKEN, CHAT_ID, TEXT);
+    }
+
+    @ParameterizedTest
+    @MethodSource("permanentFailures")
+    void send_shouldStillCallTelegram_whenPermanentFailuresRepeatPastTheWindow(RuntimeException failure) {
+        activate();
+        doThrow(failure).when(botApi).sendMessage(TOKEN, CHAT_ID, TEXT);
+        sendRepeatedly(PAST_THE_WINDOW);
+
+        assertThatThrownBy(() -> channel.send(CLIENT_ID, CONTACT, MESSAGE, EVENT))
+                .isInstanceOf(TelegramDeliveryException.class)
+                .hasCause(failure);
+
+        verify(botApi, times(PAST_THE_WINDOW + 1)).sendMessage(TOKEN, CHAT_ID, TEXT);
+    }
+
+    @Test
+    void send_shouldStillCallTelegram_whenInterruptedRateLimitWaitsRepeatPastTheWindow() {
+        activate();
+        doThrow(rateLimitedFor(1)).when(botApi).sendMessage(TOKEN, CHAT_ID, TEXT);
+        Thread.currentThread().interrupt();
+
+        try {
+            sendRepeatedly(PAST_THE_WINDOW);
+
+            assertThatThrownBy(() -> channel.send(CLIENT_ID, CONTACT, MESSAGE, EVENT))
+                    .isInstanceOf(TelegramDeliveryException.class)
+                    .hasMessageContaining("Interrupted");
+            verify(botApi, times(PAST_THE_WINDOW + 1)).sendMessage(TOKEN, CHAT_ID, TEXT);
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    private void sendRepeatedly(int times) {
+        IntStream.range(0, times)
+                .forEach(attempt -> catchThrowable(() -> channel.send(CLIENT_ID, CONTACT,
+                        MESSAGE, EVENT)));
+    }
+
+    private static Stream<Named<RuntimeException>> transientFailures() {
+        return Stream.of(
+                Named.of("rate limited too long to wait", rateLimitedFor(30)),
+                Named.of("internal server error", apiError(500, "Internal Server Error")),
+                Named.of("bad gateway", apiError(502, "Bad Gateway")),
+                Named.of("service unavailable", apiError(503, "Service Unavailable")),
+                Named.of("timeout", transportFailure(FailureKind.TIMEOUT)),
+                Named.of("connection failure", transportFailure(FailureKind.CONNECTION)));
+    }
+
+    private static Stream<Named<RuntimeException>> permanentFailures() {
+        return Stream.of(
+                Named.of("blocked by the user", apiError(403, "Forbidden: bot was blocked by the user")),
+                Named.of("chat not found", apiError(400, "Bad Request: chat not found")),
+                Named.of("token unauthorized", apiError(401, "Unauthorized")),
+                Named.of("token not found", apiError(404, "Not Found")),
+                Named.of("interrupted request", transportFailure(FailureKind.INTERRUPTED)));
+    }
+
+    private static TelegramApiException apiError(int errorCode, String description) {
+        return new TelegramApiException("sendMessage", errorCode, description, 0);
+    }
+
+    private static TelegramTransportException transportFailure(FailureKind kind) {
+        return new TelegramTransportException("sendMessage", kind, kind.name());
     }
 
     private void activate() {
